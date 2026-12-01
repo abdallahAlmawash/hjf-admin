@@ -5,7 +5,10 @@ export const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 export const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 export const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PEPPER = Deno.env.get("LOGIN_PEPPER")!;            // سر عشوائي طويل تضعه أنت في Secrets
-const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://admin.h-j-f.com").split(",").map((s) => s.trim());
+// نقبل القيمة حتى لو فيها مسافات أو علامات تنصيص أو / في آخرها
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") || "https://admin.h-j-f.com")
+  .split(",").map((s) => s.trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "").toLowerCase()).filter(Boolean);
+if (!ALLOWED.includes("https://admin.h-j-f.com")) ALLOWED.push("https://admin.h-j-f.com");
 
 export const admin = () =>
   createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -13,7 +16,7 @@ export const anon = () =>
   createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
 export function cors(req: Request): Record<string, string> {
-  const origin = req.headers.get("origin") ?? "";
+  const origin = (req.headers.get("origin") ?? "").toLowerCase();
   return {
     "Access-Control-Allow-Origin": ALLOWED.includes(origin) ? origin : ALLOWED[0],
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -26,6 +29,19 @@ export function json(req: Request, status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...cors(req), "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+// غلاف آمن: أي خطأ غير متوقع يرجع برد فيه ترويسات CORS بدل ما ينقطع الطلب في المتصفح
+export function serve(handler: (req: Request) => Promise<Response>): void {
+  Deno.serve(async (req) => {
+    try {
+      if (req.method === "GET") return json(req, 405, { error: "method", allowed: ALLOWED });
+      return await handler(req);
+    } catch (e) {
+      console.error(e);
+      return json(req, 500, { error: "server", detail: String((e as Error)?.message ?? e).slice(0, 200) });
+    }
   });
 }
 

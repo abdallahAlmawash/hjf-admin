@@ -15,7 +15,7 @@ $("f").addEventListener("submit", async (ev) => {
     const { error } = await sb.functions.invoke("admin-users", { body: { action: "bootstrap", token: $("tk").value.trim(), phone, full_name: $("nm").value.trim(), password: pw } });
     if (error) {
       let c = {}; try { c = await error.context.json(); } catch {}
-      throw new Error(c.error === "forbidden" ? "رمز التهيئة غير صحيح" : c.error === "already_bootstrapped" ? "يوجد حساب مسبقاً، فالتهيئة مقفلة. ادخل من صفحة الدخول." : c.error || error.message);
+      throw new Error(c.error === "forbidden" ? "رمز التهيئة غير صحيح" : c.error === "already_bootstrapped" ? "يوجد حساب مسبقاً، فالتهيئة مقفلة. ادخل من صفحة الدخول." : c.error === "server" ? "خطأ في الخادم: " + (c.detail || "") : c.error ? c.error + (c.detail ? ": " + c.detail : "") : error.message);
     }
     $("f").hidden = true; $("ok").hidden = false;
   } catch (x) { err(x.message || "تعذر الاتصال"); B.disabled = false; }

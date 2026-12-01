@@ -1,7 +1,7 @@
 // التوقيع الإلكتروني للطرف الثاني: يفتح العقد برابط فيه رمز، ويوقّع من جواله
 // دالة عامة (بدون تسجيل دخول)، والحماية في الرمز العشوائي المجزّأ ومدة الصلاحية
 // انشرها بـ: supabase functions deploy esign --no-verify-jwt
-import { admin, clientIp, json, cors } from "../_shared/common.ts";
+import { admin, clientIp, json, cors, serve } from "../_shared/common.ts";
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
@@ -11,7 +11,7 @@ function canonical(x: unknown): string {
   return JSON.stringify(x ?? null);
 }
 
-Deno.serve(async (req) => {
+serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
   if (req.method !== "POST") return json(req, 405, { error: "method" });
   let body: Record<string, unknown>;

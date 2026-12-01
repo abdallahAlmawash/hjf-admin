@@ -1,5 +1,5 @@
 // تسجيل الدخول: رقم الجوال + كلمة المرور، مع قفل تدريجي بعد المحاولات الفاشلة
-import { admin, anon, clientIp, cors, internalEmail, json, normalizePhone } from "../_shared/common.ts";
+import { admin, anon, clientIp, cors, internalEmail, json, normalizePhone, serve } from "../_shared/common.ts";
 
 const MAX_FAILS = 5;                 // بعد ٥ محاولات خاطئة
 const LOCK_MIN = [15, 60, 240];      // قفل ١٥ دقيقة، ثم ساعة، ثم ٤ ساعات
@@ -7,7 +7,7 @@ const IP_MAX_FAILS = 25;             // حد لكل عنوان IP بغض الن�
 
 type Guard = { key: string; failures: number; locked_until: string | null };
 
-Deno.serve(async (req) => {
+serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
   if (req.method !== "POST") return json(req, 405, { error: "method" });
 

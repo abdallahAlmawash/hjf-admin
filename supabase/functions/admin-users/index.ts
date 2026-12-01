@@ -1,12 +1,12 @@
 // إدارة الموظفين: إنشاء حساب، تعطيل/تفعيل، تغيير الدور، إعادة تعيين كلمة المرور،
 // وتغيير الموظف لكلمة مروره. كل العمليات على الخادم بمفتاح الخدمة، ولا يصل المتصفح لها مباشرة.
-import { admin, anon, cors, internalEmail, json, normalizePhone, passwordProblem } from "../_shared/common.ts";
+import { admin, anon, cors, internalEmail, json, normalizePhone, passwordProblem, serve } from "../_shared/common.ts";
 
 const ROLES = ["owner", "admin", "accountant", "agent", "viewer"] as const;
 type Role = typeof ROLES[number];
 const BOOTSTRAP_TOKEN = Deno.env.get("BOOTSTRAP_TOKEN") ?? "";
 
-Deno.serve(async (req) => {
+serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
   if (req.method !== "POST") return json(req, 405, { error: "method" });
 
