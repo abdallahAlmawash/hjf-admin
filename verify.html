@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>التحقق من مستند | هجف العقارية</title>
+<link rel="icon" href="assets/img/mark-copper.png">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="assets/vendor/supabase.js"></script>
+</head>
+<body>
+<main class="verify">
+  <img class="logo" src="assets/img/logo-copper.png" alt="هجف العقارية">
+  <section class="panel">
+    <header><h2>التحقق من صحة مستند صادر من هجف العقارية</h2></header>
+    <div class="body">
+      <form id="f" class="row" novalidate>
+        <label class="field"><span>رقم المستند</span><input class="in ltr" id="r" placeholder="HJF-RCV-2026-0001" style="text-align:right" required></label>
+        <label class="field"><span>رمز التحقق <em>(مطبوع أسفل المستند)</em></span><input class="in ltr" id="c" maxlength="12" style="text-align:right" required></label>
+        <button class="btn" type="submit">تحقق</button>
+      </form>
+      <div id="out" class="res" aria-live="polite"></div>
+    </div>
+  </section>
+  <p class="muted" style="text-align:center;font-size:13px;margin-top:18px">للاستفسار: <span class="ltr">0570707301</span> · info@h-j-f.com</p>
+</main>
+<script type="module" src="assets/js/verify.js"></script>
+</body>
+</html>

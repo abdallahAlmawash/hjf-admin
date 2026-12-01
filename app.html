@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>لوحة الموظفين | هجف العقارية</title>
+<link rel="icon" href="assets/img/mark-copper.png">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/doc.css">
+<script src="assets/vendor/supabase.js"></script>
+<script src="assets/vendor/qrcode.js"></script>
+<script src="assets/vendor/html-to-image.js"></script>
+<script src="assets/vendor/jspdf.umd.min.js"></script>
+</head>
+<body>
+<div class="shell" id="shell" hidden>
+  <aside class="side" id="side">
+    <div class="brand"><img class="mk" src="assets/img/mark-metal.png" alt=""><span><img class="wm" src="assets/img/wordmark-metal.png" alt="هجف العقارية"><small>لوحة الموظفين</small></span></div>
+    <nav class="nav" id="nav" aria-label="القائمة"></nav>
+    <div class="me">
+      <div class="av" id="meAv"></div>
+      <div><b id="meName"></b><small id="meRole"></small></div>
+      <button id="logout" type="button">خروج</button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="main">
+    <div class="demo-bar" id="demoBar" hidden>نسخة تجريبية: البيانات محفوظة في هذا المتصفح فقط، ولم تُربط بقاعدة البيانات بعد. <button id="resetDemo" type="button">مسح البيانات التجريبية</button></div>
+    <div class="bar">
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="فتح القائمة" aria-controls="side" aria-expanded="false"><span></span><span></span><span></span></button>
+      <div><div class="crumb" id="crumb"></div><h1 id="title"></h1></div>
+      <div class="sp"></div>
+      <div id="barActions"></div>
+    </div>
+    <div class="content" id="view"></div>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

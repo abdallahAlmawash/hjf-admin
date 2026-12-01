@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>تهيئة حساب المالك | هجف العقارية</title>
+<link rel="icon" href="assets/img/mark-copper.png">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="assets/vendor/supabase.js"></script>
+</head>
+<body>
+<main class="verify">
+  <img class="logo" src="assets/img/logo-copper.png" alt="هجف العقارية">
+  <section class="panel">
+    <header><h2>تهيئة حساب المالك (مرة واحدة فقط)</h2></header>
+    <form id="f" class="db" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px" novalidate>
+      <p class="muted" style="margin:0;font-size:13.5px">هذه الصفحة تعمل مرة واحدة فقط، وما دام لا يوجد أي حساب في اللوحة. بعدها تُقفل تلقائياً.</p>
+      <label class="field"><span>رمز التهيئة <em>(BOOTSTRAP_TOKEN)</em></span><input class="in ltr" id="tk" autocomplete="off" style="text-align:right"></label>
+      <label class="field"><span>اسمك الكامل</span><input class="in" id="nm" maxlength="80"></label>
+      <label class="field"><span>رقم جوالك</span><input class="in ltr" id="ph" placeholder="05XXXXXXXX" inputmode="tel" style="text-align:right"></label>
+      <label class="field"><span>كلمة المرور <em>(١٠ أحرف على الأقل، حروف وأرقام)</em></span><input class="in" type="password" id="p1" autocomplete="new-password"></label>
+      <label class="field"><span>أعد كتابة كلمة المرور</span><input class="in" type="password" id="p2" autocomplete="new-password"></label>
+      <div class="alert err" id="e" hidden></div>
+      <button class="btn" type="submit">إنشاء حساب المالك</button>
+    </form>
+    <div id="ok" class="alert ok" style="margin:18px 20px" hidden>تم إنشاء حسابك. <a href="index.html">ادخل الآن برقم جوالك وكلمة المرور</a>.</div>
+  </section>
+</main>
+<script type="module" src="assets/js/setup.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+/* قوالب المستندات المطبوعة (تُحوَّل إلى PDF). الوحدات بالمليمتر لتطابق الورق. */
+.doc{
+  --b:#5E1622; --bd:#3F0C15; --c:#B87A4B; --cs:#E5C3A0; --ink:#231517; --mut:#6E5A5C; --rule:#D9C6B2; --paper:#FFFEFB;
+  position:relative; overflow:hidden; background:var(--paper); color:var(--ink);
+  font-family:"Amiri", "Times New Roman", serif; direction:rtl; line-height:1.45;
+  -webkit-font-smoothing:antialiased; font-kerning:normal;
+}
+.doc *{box-sizing:border-box}
+.doc.a5l{width:210mm; height:148mm; padding:7mm 8mm 5.5mm}
+.doc .ltr{direction:ltr; unicode-bidi:isolate; font-variant-numeric:lining-nums tabular-nums}
+
+/* إطار مزدوج رفيع: نحاسي خارجي + خط داخلي */
+.doc .frame{position:absolute; inset:4mm; border:0.35mm solid var(--c); pointer-events:none}
+.doc .frame::after{content:""; position:absolute; inset:0.9mm; border:0.15mm solid var(--c); opacity:.55}
+
+/* علامة مائية: الشعار بشفافية خفيفة جداً */
+.doc .wm{position:absolute; left:50%; top:55%; width:78mm; transform:translate(-50%,-50%); opacity:.045; pointer-events:none}
+.doc .wm img{width:100%; display:block}
+.doc .draft{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none}
+.doc .draft span{transform:rotate(-18deg); font-size:34mm; font-weight:700; color:rgba(94,22,34,.07); letter-spacing:0}
+
+/* الترويسة */
+.doc .hd{position:relative; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:5mm; padding:0 1mm 2.2mm}
+.doc .hd .logo{height:17mm; width:auto; display:block}
+.doc .hd .co b{display:block; font-size:5.2mm; color:var(--b); line-height:1.25}
+.doc .hd .co i{display:block; text-align:right; font-style:normal; font-family:"IBM Plex Sans Arabic", sans-serif; font-size:2.5mm; color:var(--mut); letter-spacing:.02em}
+.doc .hd .reg{font-family:"IBM Plex Sans Arabic", sans-serif; font-size:2.35mm; color:var(--mut); line-height:1.75; text-align:left; direction:rtl}
+.doc .hd .reg div{display:flex; gap:1.4mm; justify-content:flex-end}
+.doc .hd .reg b{color:var(--ink); font-weight:600}
+.doc .rule{height:0.6mm; background:var(--b); position:relative; margin:0 1mm}
+.doc .rule::after{content:""; position:absolute; left:0; right:0; top:1mm; height:0.2mm; background:var(--c)}
+
+/* سطر العنوان: رقم السند | العنوان | المبلغ */
+.doc .tt{display:grid; grid-template-columns:52mm 1fr 52mm; align-items:center; gap:4mm; margin:4.2mm 1mm 3.2mm}
+.doc .no{font-family:"IBM Plex Sans Arabic", sans-serif; font-size:2.5mm; color:var(--mut)}
+.doc .no .v{display:block; text-align:inherit; margin-top:.6mm; font-size:3.6mm; color:var(--b); font-weight:700; letter-spacing:.02em}
+.doc .ttl{text-align:center}
+.doc .ttl h1{margin:0; font-size:8.4mm; color:var(--b); font-weight:700; line-height:1.1}
+.doc .ttl small{display:block; margin-top:1mm; font-family:"IBM Plex Sans Arabic", sans-serif; font-size:2.3mm; color:var(--c); letter-spacing:.32em; font-weight:600}
+.doc .amt{display:grid; grid-template-columns:1fr 12mm; border:0.3mm solid var(--b); direction:rtl}
+.doc .amt > div{padding:.8mm 2mm 1mm; text-align:center}
+.doc .amt > div + div{border-inline-start:0.3mm solid var(--b)}
+.doc .amt .k{display:block; font-family:"IBM Plex Sans Arabic", sans-serif; font-size:2.2mm; color:var(--mut); border-bottom:0.15mm solid var(--rule); padding-bottom:.4mm; margin-bottom:.6mm}
+.doc .amt .v{font-family:"IBM Plex Sans Arabic", sans-serif; font-weight:700; font-size:4.4mm; color:var(--ink); font-variant-numeric:tabular-nums}
+
+/* الأسطر */
+.doc .dates{display:flex; justify-content:space-between; font-size:3.4mm; margin:0 1mm 1.6mm; color:var(--mut)}
+.doc .dates b{color:var(--ink); font-weight:700}
+.doc .ln{display:flex; align-items:baseline; gap:2mm; margin:0 1mm; padding:1.05mm 0}
+.doc .ln .k{white-space:nowrap; font-size:3.55mm; color:var(--b); font-weight:700}
+.doc .ln .v{flex:1; min-width:0; border-bottom:0.2mm dotted #9C8676; font-size:3.75mm; padding:0 1.5mm .3mm; line-height:1.5}
+.doc .ln .en{white-space:nowrap; font-family:"IBM Plex Sans Arabic", sans-serif; direction:ltr; font-size:2.1mm; color:#9A8688}
+.doc .ln.split{gap:5mm}
+.doc .ln.split > span{display:flex; align-items:baseline; gap:2mm; flex:1; min-width:0}
+.doc .ln .v.tw{font-size:3.6mm}
+
+.doc .pay{display:flex; align-items:center; gap:4.2mm; margin:1.6mm 1mm .6mm; font-size:3.4mm}
+.doc .pay .k{color:var(--b); font-weight:700}
+.doc .box{display:inline-flex; align-items:center; gap:1.3mm; color:var(--mut)}
+.doc .box i{display:inline-block; width:3mm; height:3mm; border:0.25mm solid var(--ink); position:relative; top:.3mm}
+.doc .box.on{color:var(--ink); font-weight:700}
+.doc .box.on i::after{content:""; position:absolute; left:.75mm; top:.05mm; width:1mm; height:1.9mm; border:solid var(--b); border-width:0 .45mm .45mm 0; transform:rotate(45deg)}
+
+/* التذييل: التواقيع + QR */
+.doc .ft{position:absolute; left:9mm; right:9mm; bottom:11mm; display:grid; grid-template-columns:1fr 1fr 1fr 25mm; gap:4mm; align-items:end}
+.doc .sig{border-top:0.2mm solid var(--ink); padding-top:1mm; text-align:center; font-size:3.1mm; color:var(--b); font-weight:700}
+.doc .sig small{display:block; font-weight:400; color:var(--mut); font-size:2.7mm; min-height:3.6mm}
+.doc .sig.stamp{border:0.2mm dashed #B9A492; border-radius:50%; width:23mm; height:23mm; margin:0 auto; display:grid; place-items:center; padding:0; color:#B9A492; font-weight:400; font-size:2.6mm}
+.doc .qr{text-align:center}
+.doc .qr svg{width:19mm; height:19mm; display:block; margin:0 auto}
+.doc .qr small{display:block; font-family:"IBM Plex Sans Arabic", sans-serif; font-size:1.9mm; color:var(--mut); margin-top:.6mm; line-height:1.3}
+.doc .micro{position:absolute; left:8mm; right:8mm; bottom:5.2mm; display:flex; justify-content:space-between; font-family:"IBM Plex Sans Arabic", sans-serif; font-size:1.95mm; color:#9A8688}
+.doc .void{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none}
+.doc .void span{transform:rotate(-14deg); border:1mm solid rgba(160,20,30,.55); color:rgba(160,20,30,.55); font-size:13mm; font-weight:700; padding:1mm 8mm}
+
+/* A4 عمودي (كشوف الحساب والعقود) */
+.doc.a4p{width:210mm; height:297mm; padding:9mm 11mm 8mm}
+.doc.a4p .frame{inset:5mm}
+.doc.a4p .wm{width:110mm; top:52%}
+.doc .box2{display:grid; grid-template-columns:1.4fr .6fr 1.2fr; border:0.25mm solid var(--rule); margin:0 1mm 5mm; font-size:3.4mm}
+.doc .box2 > div{padding:2mm 3mm}
+.doc .box2 > div + div{border-inline-start:0.25mm solid var(--rule)}
+.doc .box2 span{display:block; font-family:"IBM Plex Sans Arabic",sans-serif; font-size:2.4mm; color:var(--mut)}
+.doc .box2 b{font-size:3.8mm; color:var(--ink)}
+.doc h3.sec{font-size:3.9mm; color:var(--b); margin:4mm 1mm 1.6mm; font-weight:700}
+.doc table.dt{width:calc(100% - 2mm); margin:0 1mm; border-collapse:collapse; font-size:3.15mm}
+.doc .dt th{font-family:"IBM Plex Sans Arabic",sans-serif; font-weight:600; font-size:2.45mm; color:var(--mut); text-align:right; padding:1.3mm 1.6mm; border-top:0.35mm solid var(--b); border-bottom:0.2mm solid var(--b)}
+.doc .dt td{padding:1.2mm 1.6mm; border-bottom:0.15mm solid var(--rule)}
+.doc .dt .n{text-align:left; white-space:nowrap; font-family:"IBM Plex Sans Arabic",sans-serif; font-variant-numeric:tabular-nums}
+.doc .dt td.ltr{font-family:"IBM Plex Sans Arabic",sans-serif; font-size:2.8mm; text-align:right}
+.doc .dt .none{text-align:center; color:var(--mut); padding:4mm}
+.doc table.tot{margin:5mm 1mm 0 auto; margin-inline-start:auto; margin-inline-end:1mm; border-collapse:collapse; width:88mm; font-size:3.4mm}
+.doc .tot td{padding:1.3mm 2mm; border-bottom:0.15mm solid var(--rule)}
+.doc .tot td.ltr{text-align:left; font-family:"IBM Plex Sans Arabic",sans-serif; font-variant-numeric:tabular-nums}
+.doc .tot tr.net td{border-top:0.35mm solid var(--b); border-bottom:0.6mm double var(--b); font-weight:700; color:var(--b); font-size:3.9mm}
+.doc .tot small{font-size:2.5mm; font-weight:400}
+.doc .ft.a4{grid-template-columns:1fr 1fr 30mm; left:16mm; right:16mm; bottom:14mm}
+.doc.a4p .micro{left:11mm; right:11mm; bottom:7mm}
+
+/* العقود متعددة الصفحات */
+.doc.contract{padding:8mm 12mm 8mm}
+.doc .c-title{text-align:center; margin:5mm 0 3mm}
+.doc .c-title h1{margin:0; font-size:7.6mm; color:var(--b); line-height:1.15}
+.doc .c-title small{display:block; font-family:"IBM Plex Sans Arabic",sans-serif; font-size:2.2mm; color:var(--c); letter-spacing:.3em; font-weight:600; margin-top:1mm}
+.doc .c-meta{display:flex; justify-content:center; gap:7mm; margin-top:3mm; font-family:"IBM Plex Sans Arabic",sans-serif; font-size:2.6mm; color:var(--mut)}
+.doc .c-meta b{color:var(--ink); font-weight:600}
+.doc .c-body{position:relative; padding:2mm 1mm 0; font-size:3.55mm; line-height:1.75; text-align:justify}
+.doc .c-h{font-weight:700; color:var(--b); font-size:3.95mm; margin:3.4mm 0 1.2mm; padding-bottom:.6mm; border-bottom:0.15mm solid var(--rule)}
+.doc .c-p{margin:0 0 1.6mm}
+.doc .c-li{display:flex; gap:2mm; margin:0 0 1.2mm; padding-inline-start:2mm}
+.doc .c-li.sub{padding-inline-start:9mm; margin-bottom:.9mm}
+.doc .c-bsm{text-align:center; font-family:"Amiri",serif; font-weight:700; font-size:4.4mm; color:var(--b); margin:2mm 0 -2mm}
+.doc .c-li .n{flex:none; min-width:4.5mm; color:var(--b); font-weight:700}
+.doc .c-tbl{margin:1mm 0 2.4mm}
+.doc .c-tbl table{width:100%; border-collapse:collapse; font-size:3.3mm}
+.doc .c-tbl th{background:#F6EEE4; color:var(--b); font-weight:700; text-align:right; padding:1.2mm 2mm; border:0.15mm solid var(--rule)}
+.doc .c-tbl td{padding:1.2mm 2mm; border:0.15mm solid var(--rule); vertical-align:top; height:7mm}
+.doc .fv{font-weight:700; color:#3A1018; border-bottom:0.15mm dotted #9C8676; padding:0 .6mm}
+.doc .blank{color:#B39C8C; letter-spacing:.05em}
+.doc .c-ft.noini{grid-template-columns:1fr 17mm}
+.doc .c-ft{position:absolute; left:12mm; right:12mm; bottom:10.5mm; display:grid; grid-template-columns:44mm 44mm 1fr 17mm; gap:4mm; align-items:end; padding-top:2.4mm; border-top:0.2mm solid var(--rule)}
+.doc .ini{border:0.2mm dashed #B9A492; border-radius:1.4mm; height:14mm; padding:1.2mm 2mm; font-size:2.3mm; color:#A28E80; font-family:"IBM Plex Sans Arabic",sans-serif}
+.doc .ini span{display:block; color:var(--b); font-weight:600; font-size:2.5mm}
+.doc .c-ref{text-align:center; font-family:"IBM Plex Sans Arabic",sans-serif; font-size:2.4mm; color:var(--mut); line-height:1.6}
+.doc .c-ref b{display:block; color:var(--b); font-size:2.9mm}
+.doc .c-ref i{font-style:normal; font-weight:700; color:var(--ink)}
+.doc .c-qr svg{width:16mm; height:16mm; display:block}
+.doc.contract .hd .logo{height:14mm}
+.doc.contract .micro{left:12mm; right:12mm; bottom:5.6mm}
+
+/* التوقيع الإلكتروني */
+.doc .ini.signed{position:relative}
+.doc .ini.signed img{display:block;height:9mm;max-width:100%;object-fit:contain;margin:0.3mm auto 0}
+.doc .c-cert .cert-sigs{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:3mm 0}
+.doc .c-cert .cert-sigs > div{border:0.2mm solid var(--rule);border-radius:1.6mm;padding:3mm}
+.doc .c-cert h4{margin:0 0 2mm;font-size:3.2mm;color:var(--b)}
+.doc .c-cert img{display:block;height:20mm;max-width:100%;object-fit:contain;margin:0 auto 2mm;border-bottom:0.2mm dashed #B9A492}
+.doc .c-cert dl{display:grid;grid-template-columns:auto 1fr;gap:1mm 3mm;margin:0;font-size:2.8mm}
+.doc .c-cert dt{color:#8a7768}
+.doc .c-cert dd{margin:0;font-weight:600}
+.doc .c-sigimg{display:block;height:11mm;max-width:100%;object-fit:contain}

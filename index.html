@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>دخول الموظفين | هجف العقارية</title>
+<link rel="icon" href="assets/img/mark-copper.png">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<script src="assets/vendor/supabase.js"></script>
+</head>
+<body>
+<main class="auth">
+  <section class="auth-form">
+    <img class="logo" src="assets/img/logo-copper.png" alt="هجف العقارية">
+    <h1>بوابة الموظفين</h1>
+    <p class="lead">سجّل الدخول برقم جوالك وكلمة المرور التي استلمتها من الإدارة.</p>
+    <div id="demoNote" class="alert warn demo-note" hidden>
+      نسخة تجريبية: البيانات محفوظة في هذا المتصفح فقط.<br>
+      الدخول بالرقم <code class="ltr">0500000000</code> وكلمة المرور <code class="ltr">Hjf2026demo</code>
+    </div>
+    <form id="f" novalidate autocomplete="on">
+      <label class="field"><span>رقم الجوال</span>
+        <input class="in ltr" id="phone" name="username" type="tel" inputmode="numeric" autocomplete="username" placeholder="05XXXXXXXX" maxlength="14" required style="text-align:right">
+      </label>
+      <label class="field"><span>كلمة المرور</span>
+        <div class="pw">
+          <input class="in ltr" id="pw" name="password" type="password" autocomplete="current-password" maxlength="72" required style="text-align:right">
+          <button type="button" id="eye" aria-label="إظهار كلمة المرور">إظهار</button>
+        </div>
+      </label>
+      <div id="err" class="alert err" role="alert" hidden></div>
+      <button class="btn" id="go" type="submit">دخول</button>
+    </form>
+    <p class="fine">الدخول مخصص لموظفي شركة هجف العقارية المصرّح لهم. تُسجَّل جميع عمليات الدخول والإصدار، وتُغلق الجلسة تلقائياً بعد ٣٠ دقيقة دون نشاط. نسيت كلمة المرور؟ تواصل مع الإدارة لإعادة تعيينها.</p>
+  </section>
+  <aside class="auth-art" style="background-image:url(assets/img/facade.jpg)">
+    <div class="cap">
+      <b>شركة هجف العقارية</b>
+      <span>وساطة وتسويق عقاري، وإدارة أملاك، وتطوير. الرياض.</span>
+      <div class="lic"><span>الرقم الموحد <b class="ltr">7049524163</b></span><span>فال <b class="ltr">1200034998</b></span><span>فال <b class="ltr">2200005461</b></span></div>
+    </div>
+  </aside>
+</main>
+<script type="module" src="assets/js/login.js"></script>
+</body>
+</html>
