@@ -98,7 +98,8 @@ serve(async (req) => {
   // --- إنشاء حساب المالك لأول مرة فقط (عندما لا يوجد أي موظف) ---
   if (b.action === "bootstrap") {
     if (!BOOTSTRAP_TOKEN || b.token !== BOOTSTRAP_TOKEN) return json(req, 403, { error: "forbidden" });
-    const { count } = await db.from("profiles").select("id", { count: "exact", head: true });
+    const { count, error: ce } = await db.from("profiles").select("id", { count: "exact", head: true });
+    if (ce) return json(req, 500, { error: "server", detail: "profiles: " + ce.message });
     if ((count ?? 0) > 0) return json(req, 409, { error: "already_bootstrapped" });
     return await createStaff(req, db, null, { ...b, role: "owner" });
   }
