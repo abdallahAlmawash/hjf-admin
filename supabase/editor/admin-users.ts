@@ -177,13 +177,23 @@ async function createStaff(req: Request, db: ReturnType<typeof admin>, me: { id:
   const { data: exists } = await db.from("profiles").select("id").eq("phone", phone).maybeSingle();
   if (exists) return json(req, 409, { error: "هذا الرقم مسجل مسبقاً" });
 
-  const { data: created, error } = await db.auth.admin.createUser({
-    email: await internalEmail(phone),
+  const email = await internalEmail(phone);
+  let { data: created, error } = await db.auth.admin.createUser({
+    email,
     password: String(b.password),
     email_confirm: true,                         // لا رسائل، لا تأكيد بريد
     app_metadata: { staff: true },
   });
-  if (error || !created.user) return json(req, 400, { error: "تعذر إنشاء الحساب" });
+  // حساب دخول متبقٍ من محاولة سابقة بدون ملف موظف: نعيد استخدامه
+  if (error && /already|exists|registered/i.test(error.message ?? "")) {
+    const { data: list } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const old = list?.users?.find((x) => x.email === email);
+    if (old) {
+      const { data: upd, error: ue } = await db.auth.admin.updateUserById(old.id, { password: String(b.password), email_confirm: true, app_metadata: { staff: true } });
+      created = upd; error = ue;
+    }
+  }
+  if (error || !created?.user) return json(req, 400, { error: "تعذر إنشاء الحساب", detail: "auth: " + (error?.message ?? "no user") });
 
   const { error: pe } = await db.from("profiles").insert({
     id: created.user.id, phone, full_name, role,
@@ -193,7 +203,7 @@ async function createStaff(req: Request, db: ReturnType<typeof admin>, me: { id:
   });
   if (pe) {
     await db.auth.admin.deleteUser(created.user.id);
-    return json(req, 400, { error: "تعذر إنشاء الحساب" });
+    return json(req, 400, { error: "تعذر إنشاء الحساب", detail: "profiles: " + pe.message });
   }
   await log(db, me?.id ?? created.user.id, "staff.create", full_name, { role });
   return json(req, 200, { ok: true, id: created.user.id });
