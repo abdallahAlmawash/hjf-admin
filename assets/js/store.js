@@ -197,6 +197,7 @@ function demoStore() {
     if (!d) throw new AppError("bad", "السند غير موجود");
     if (d.created_by !== u.id && !can(u, "pm.manage")) throw new AppError("forbidden", "لا تملك الصلاحية");
     const i = (pm.pm_installments || []).find((x) => x.id === iid); if (!i) throw new AppError("bad", "الدفعة غير موجودة");
+    if (i.ejar_paid_on) throw new AppError("bad", "هذه الدفعة مسجلة كمسددة عبر إيجار. تراجع عن ذلك أولاً إن كان التحصيل عن طريقنا");
     pm.pm_inst_payments ||= [];
     if (pm.pm_inst_payments.some((p) => p.receipt_ref === ref)) throw new AppError("bad", "هذا السند مربوط بدفعة أخرى");
     const paid = i.paid_amount != null ? Number(i.paid_amount) : i.paid_at ? Number(i.amount) : 0, remaining = Number(i.amount) - paid;
@@ -377,6 +378,13 @@ function demoStore() {
           audit(db, "pm.lease_end", r.unit_label, { reason: patch.end_reason });
         }
         Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
+      },
+      async ejarPaid(id, date, undo = false) {
+        const u = need("pm.manage"); const db = load(); const i = (db.pm?.pm_installments || []).find((x) => x.id === id);
+        if (!i) throw new AppError("bad", "الدفعة غير موجودة");
+        if (undo) { if (!i.ejar_paid_on) throw new AppError("bad", "الدفعة غير مسجلة كمسددة عبر إيجار"); i.ejar_paid_on = null; i.ejar_marked_by = null; }
+        else { if (i.ejar_paid_on) throw new AppError("bad", "الدفعة مسجلة مسبقاً كمسددة عبر إيجار"); if (!date || date > riyadhToday()) throw new AppError("bad", "تاريخ السداد غير صحيح"); i.ejar_paid_on = date; i.ejar_marked_by = u.id; }
+        audit(db, undo ? "pm.ejar_undo" : "pm.ejar_paid", ""); save(db);
       },
     },
     /* المسودات */
@@ -607,6 +615,7 @@ function supaStore() {
         if (table === "pm_installments") return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
         return check(await sb.from(table).update(patch).eq("id", id).select().single());
       },
+      async ejarPaid(id, date, undo = false) { return check(await sb.rpc("mark_installment_ejar", { p_id: id, p_date: date, p_undo: undo })); },
     },
     drafts: {
       async list() {

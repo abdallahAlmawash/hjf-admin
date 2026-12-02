@@ -2,7 +2,7 @@
 import { store, can, localPhone, riyadhToday } from "./store.js";
 import { $, $$, esc, view, icon, toast, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
-import { loadAll, leaseState, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen } from "./pm.js";
+import { loadAll, leaseState, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt } from "./pm.js";
 import { tplById, expiryOf, expiryTag } from "./contracts.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob, renderToPdf } from "./pdf.js";
@@ -93,7 +93,7 @@ async function viewOwner(me, id) {
     </section>
     <section class="panel"><header><h2>عقود الإيجار</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${leases.length}</span></header>
       ${tbl(["الوحدة", "المستأجر", "النهاية", "المحصّل", "الحالة"], leases.map((l) => `<tr><td>${esc(l.unit_label)}</td><td>${esc(l.tenant?.full_name || "")}</td><td class="num">${fmtDate(l.end_date)}</td>
-        <td class="num">${sar(l.inst.reduce((s, i) => s + paidAmt(i), 0))} / ${sar(l.inst.reduce((s, i) => s + Number(i.amount), 0))}</td><td>${leaseState(l, today)}</td></tr>`), "لا توجد عقود إيجار")}
+        <td class="num">${sar(l.inst.reduce((s, i) => s + settledAmt(i), 0))} / ${sar(l.inst.reduce((s, i) => s + Number(i.amount), 0))}</td><td>${leaseState(l, today)}</td></tr>`), "لا توجد عقود إيجار")}
     </section>
     <section class="panel"><header><h2>سندات القبض</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${receipts.length}</span></header>
       ${tbl(["الرقم", "التاريخ", "من", "المبلغ", ""], receipts.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td class="ref ltr">${esc(r.ref_no)}</td><td class="num">${fmtDate(r.issue_date)}</td><td>${esc(r.party_name)}</td><td class="num">${sar(r.amount)}</td><td class="acts">${docBtn(r)}</td></tr>`), "لا توجد سندات قبض مرتبطة بوحدات المالك")}
@@ -216,7 +216,7 @@ function reportDoc(D, f, today) {
       ["إجمالي المحصّل خلال الفترة", sar(gross)], [`أتعاب الإدارة (${pct}٪)`, `(${sar(fee)})`], ["المصروفات على العقار", `(${sar(expT)})`], ["**صافي المستحق للمالك عن الفترة**", `**${sar(gross - fee - expT)}**`], ["المحوّل للمالك خلال الفترة", sar(outT)]] },
     ...(leases.length ? [{ t: "h", x: "ثالثاً: الوحدات وعقود الإيجار" },
       { t: "tbl", r: [["الوحدة", "المستأجر", "نهاية العقد", "مستحق الفترة", "المحصّل"], ...leases.filter((l) => l.status === "active" || inP(l.end_date)).map((l) => {
-        const d = l.inst.filter((i) => inP(i.due_date)); return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(d.reduce((s, i) => s + Number(i.amount), 0)), sar(d.reduce((s, i) => s + paidAmt(i), 0))]; })] }] : []),
+        const d = l.inst.filter((i) => inP(i.due_date)); return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(d.reduce((s, i) => s + Number(i.amount), 0)), sar(d.reduce((s, i) => s + settledAmt(i), 0))]; })] }] : []),
     { t: "h", x: `${leases.length ? "رابعاً" : "ثالثاً"}: ما تم خلال الفترة` }, ...list(done, "لا توجد أعمال مسجلة خلال هذه الفترة."),
     { t: "h", x: `${leases.length ? "خامساً" : "رابعاً"}: ما لم يتم أو يحتاج متابعة` }, ...list(notDone, "لا توجد بنود معلّقة، والحمد لله."),
     { t: "h", x: `${leases.length ? "سادساً" : "خامساً"}: القادم في الفترة التالية` }, ...list(next, "لا توجد مواعيد أو استحقاقات قريبة."),

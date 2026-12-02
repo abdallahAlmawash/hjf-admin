@@ -47,7 +47,10 @@ export function buildSchedule(lease) {
 /* ---------- المدفوع والمتبقي (الدفعة قد تُسدَّد على أكثر من سند) ---------- */
 export const paysOf = (i) => (i.pays?.length ? i.pays : i.paid_at && !Number(i.paid_amount) ? [{ receipt_ref: i.receipt_ref || "", amount: Number(i.amount), paid_on: i.paid_at }] : []);
 export const paidAmt = (i) => Math.round(paysOf(i).reduce((s, p) => s + Number(p.amount), 0) * 100) / 100;
-export const remainOf = (i) => Math.max(0, Math.round((Number(i.amount) - paidAmt(i)) * 100) / 100);
+// دفعة سدّدها المستأجر للمالك عبر منصة إيجار: تُقفل بلا سند ولا قيد
+export const ejarAmt = (i) => (i.ejar_paid_on ? Math.max(0, Math.round((Number(i.amount) - paidAmt(i)) * 100) / 100) : 0);
+export const remainOf = (i) => (i.ejar_paid_on ? 0 : Math.max(0, Math.round((Number(i.amount) - paidAmt(i)) * 100) / 100));
+export const settledAmt = (i) => paidAmt(i) + ejarAmt(i);
 // العقد المنتهي أو المفسوخ: ما استحق قبل إنهائه يبقى متأخرات، وما بعده يسقط
 export const endCut = (l) => (l.status === "active" ? null : l.ended_at || l.end_date);
 export const isOpen = (l, i) => remainOf(i) > 0.009 && (l.status === "active" || i.due_date <= endCut(l));
@@ -110,7 +113,7 @@ export function leaseState(l, today) {
   if (left <= END_REMIND) return `<span class="tag cu">ينتهي خلال ${left} يوم</span>`;
   return '<span class="tag ok">سارٍ</span>';
 }
-const paidOf = (l) => l.inst.reduce((s, i) => s + paidAmt(i), 0);
+const paidOf = (l) => l.inst.reduce((s, i) => s + settledAmt(i), 0);
 const totalOf = (l) => l.inst.reduce((s, i) => s + Number(i.amount), 0);
 
 /* ================================================================== */
@@ -168,6 +171,7 @@ function collect(l, i) {
 const waLink = (l, i) => l.tenant?.phone ? `https://wa.me/${esc(l.tenant.phone)}?text=${encodeURIComponent(`السلام عليكم ${l.tenant.full_name}، نذكّركم بدفعة الإيجار المستحقة بتاريخ ${fmtDate(i.due_date)} بمبلغ ${sar(remainOf(i))} ريال عن ${l.unit_label}${i.grace_until ? `، وتنتهي مهلة السداد في ${fmtDate(i.grace_until)}` : ""}. شركة هجف العقارية`)}` : "";
 export const instStatus = (l, i, today) => {
   const pd = paidAmt(i), rem = remainOf(i);
+  if (i.ejar_paid_on) return `<span class="tag ok">مسددة عبر إيجار</span> <small class="muted num">${fmtDate(i.ejar_paid_on)}</small>`;
   if (rem <= 0.009) return '<span class="tag ok">مدفوعة</span>';
   if (!isOpen(l, i)) return '<span class="tag">ساقطة بإنهاء العقد</span>';
   const part = pd ? `<span class="tag cu">جزئية، متبقٍ ${sar(rem)}</span> ` : "";
@@ -199,7 +203,7 @@ async function viewLease(me, id) {
     ${l.usage === "تجاري" ? `<div class="alert warn">عقد <b>تجاري</b>: إيجار المحلات والمكاتب يخضع لضريبة القيمة المضافة ١٥٪ إذا كان المؤجر مسجلاً في الضريبة، بخلاف السكني المعفى. ${D.vat ? `قيمة الضريبة في العقد: <b class="ltr">${sar(D.vat)}</b> ر.س.` : "راجع هل مبلغ الإيجار شامل الضريبة أم لا قبل إصدار السند."}</div>` : ""}
     ${!l.usage ? `<div class="alert warn">حدّد نوع العقد (سكني أو تجاري) من «تعديل البيانات»، لأن الضريبة والإجراءات تختلف بينهما.</div>` : ""}
     <div class="stats">
-      <div class="stat"><span>المحصّل</span><b>${sar(p)}<small>ر.س من ${sar(tot)}</small></b></div>
+      <div class="stat"><span>المسدد</span><b>${sar(p)}<small>ر.س من ${sar(tot)}${l.inst.some((i) => i.ejar_paid_on) ? ` · منها ${sar(l.inst.reduce((s, i) => s + ejarAmt(i), 0))} عبر إيجار` : ""}</small></b></div>
       <div class="stat"><span>متأخرات</span><b class="${late.length ? "neg" : ""}">${sar(lateSum)}<small>ر.س · ${late.length} دفعة</small></b></div>
       <div class="stat"><span>الدفعة القادمة</span><b>${next ? `${sar(remainOf(next))}<small>ر.س · ${fmtDate(next.due_date)}</small>` : "—"}</b></div>
       <div class="stat"><span>نهاية العقد</span><b>${l.status === "active" ? (left >= 0 ? `${left}<small>يوم · ${fmtDate(l.end_date)}</small>` : `<span class="neg">انتهى</span>`) : '<small>منتهٍ</small>'}</b></div>
@@ -211,9 +215,9 @@ async function viewLease(me, id) {
           ${l.inst.map((i) => { const pd = paidAmt(i), open = isOpen(l, i); return `<tr><td class="num">${i.seq}</td><td class="num">${fmtDate(i.due_date)}</td><td class="num hide-m">${i.grace_until ? fmtDate(i.grace_until) : ""}</td>
             <td class="amt ltr">${sar(i.amount)}</td><td class="amt ltr">${pd ? sar(pd) : ""}</td>
             <td>${instStatus(l, i, today)}${paysOf(i).map((x) => `<br><small class="muted ltr">${esc(x.receipt_ref)} · ${sar(x.amount)}</small>`).join("")}</td>
-            <td class="acts">${open && waLink(l, i) ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(l, i)}">واتساب</a>` : ""}${open && can(me, "receipts.create") ? `<button class="btn sec sm" data-pay="${i.id}">استلام</button>` : ""}</td></tr>`; }).join("")}
+            <td class="acts">${open && waLink(l, i) ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(l, i)}">واتساب</a>` : ""}${open && M ? `<button class="btn sec sm" data-ejar="${i.id}">سُدّدت عبر إيجار</button>` : ""}${open && can(me, "receipts.create") ? `<button class="btn ghost sm" data-pay="${i.id}" title="إذا استلمنا المبلغ نحن">استلام بسند</button>` : ""}${i.ejar_paid_on && M ? `<button class="btn ghost sm" data-unejar="${i.id}">تراجع</button>` : ""}</td></tr>`; }).join("")}
           </tbody></table></div>
-          <p class="muted" style="font-size:12.5px;margin:10px 16px 14px">التذكير يظهر في الرئيسية قبل الاستحقاق بـ${PAY_REMIND} أيام، ويوم الاستحقاق، وطوال مهلة السداد، ثم كمتأخرات. الاستلام يفتح سند قبض مرتبطاً بالدفعة، ويُسجَّل تلقائياً في الدفاتر.</p>
+          <p class="muted" style="font-size:12.5px;margin:10px 16px 14px">التذكير يظهر في الرئيسية قبل الاستحقاق بـ${PAY_REMIND} أيام، ويوم الاستحقاق، وطوال مهلة السداد، ثم كمتأخرات. «سُدّدت عبر إيجار» تُقفل الدفعة فقط، بدون سند ولا قيد ولا إيراد، لأن المستأجر يدفع للمالك مباشرة عبر المنصة. «استلام بسند» فقط إذا استلمنا المبلغ نحن.</p>
         </section>
         <section class="panel"><header><h2>سجل المتابعة</h2></header>
           ${M ? `<form class="fu-add" id="fu"><select class="in" name="kind"><option>اتصال</option><option>رسالة واتساب</option><option>وعد بالسداد</option><option>زيارة</option><option>تجديد العقد</option><option>أخرى</option></select>
@@ -255,6 +259,8 @@ async function viewLease(me, id) {
   const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
   const save = async (patch, msg, B) => { busy(B, true); try { await store.pm.update("pm_leases", l.id, patch); toast(msg); reload(); } catch (x) { toast(errText(x)); busy(B, false); } };
   $$("[data-pay]", view).forEach((b) => b.addEventListener("click", () => collect(l, l.inst.find((i) => i.id === b.dataset.pay))));
+  $$("[data-ejar]", view).forEach((b) => b.addEventListener("click", () => ejarDialog(l, l.inst.find((i) => i.id === b.dataset.ejar), reload)));
+  $$("[data-unejar]", view).forEach((b) => b.addEventListener("click", async () => { busy(b, true); try { await store.pm.ejarPaid(b.dataset.unejar, null, true); toast("أُعيدت الدفعة غير مسددة"); reload(); } catch (x) { toast(errText(x), true); busy(b, false); } }));
   const openFile = async () => { try { const u = await store.leaseFile.url(l); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x)); } };
   $("#fview")?.addEventListener("click", openFile); $("#fview2")?.addEventListener("click", openFile);
   $("#fup")?.addEventListener("change", async (e) => {
@@ -275,6 +281,27 @@ async function viewLease(me, id) {
   $("#end")?.addEventListener("click", () => endLeaseDialog(l));
   $("#del")?.addEventListener("click", () => deleteItemDialog("pm_leases", l.id, `عقد ${l.unit_label}`, () => (location.hash = "#pm")));
   $("#edit")?.addEventListener("click", () => editLeaseDialog(l, reload));
+}
+
+/** تسجيل دفعة سدّدها المستأجر عبر منصة إيجار */
+export function ejarDialog(l, i, done) {
+  const today = riyadhToday();
+  modal(`<header><h3>دفعة سُدّدت عبر إيجار</h3></header>
+    <div class="db">
+      <dl class="kv"><dt>العقد</dt><dd>${esc(l.unit_label)}</dd><dt>المستأجر</dt><dd>${esc(l.tenant?.full_name || "")}</dd><dt>الدفعة</dt><dd>${i.seq} · ${fmtDate(i.due_date)} · <span class="ltr">${sar(remainOf(i))}</span> ر.س</dd></dl>
+      <label class="field"><span>تاريخ السداد في إيجار</span><input class="in ltr" type="date" id="ejd" value="${i.due_date < today ? i.due_date : today}" max="${today}" style="text-align:right"></label>
+      <p class="muted" style="margin:0;font-size:13px">تُقفل الدفعة وتختفي من المتأخرات والتنبيهات. لا يصدر سند، ولا يدخل شيء في الإيرادات أو الدفاتر أو أمانات المالك، لأن المبلغ ذهب للمالك مباشرة عبر المنصة.</p>
+      <div class="alert err" id="eje" hidden></div>
+    </div>
+    <footer><button class="btn" id="ejgo" type="button">تأكيد السداد</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
+    $("#ejgo", d).addEventListener("click", async (e) => {
+      const B = e.currentTarget, v = $("#ejd", d).value, er = $("#eje", d);
+      if (!v || v > today) { er.textContent = "اختر تاريخاً صحيحاً (اليوم أو قبله)"; er.hidden = false; return; }
+      busy(B, true);
+      try { await store.pm.ejarPaid(i.id, v); dlg.close(); toast("سُجّلت الدفعة مسددة عبر إيجار"); done(); }
+      catch (x) { er.textContent = errText(x); er.hidden = false; busy(B, false); }
+    });
+  });
 }
 
 function editLeaseDialog(l, done) {
@@ -356,10 +383,13 @@ async function viewDues(me) {
         <td class="num">${fmtDate(i.due_date)}${i.grace_until ? `<br><small class="muted">المهلة ${fmtDate(i.grace_until)}</small>` : ""}</td><td><a href="#lease~${l.id}">${esc(l.unit_label)}</a> ${usageTag(l.usage)} <small class="muted">(${i.seq} من ${l.inst.length})</small>${l.status !== "active" ? ' <span class="tag">عقد منتهٍ</span>' : ""}</td><td>${esc(l.tenant?.full_name)}</td>
         <td class="hide-m ltr num" style="text-align:right">${l.tenant?.phone ? localPhone(l.tenant.phone) : ""}</td><td class="amt ltr">${sar(remainOf(i))}${paidAmt(i) ? `<br><small class="muted">من ${sar(i.amount)}</small>` : ""}</td>
         <td>${instStatus(l, i, today)}</td>
-        <td class="acts">${waLink(l, i) ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(l, i)}">تذكير واتساب</a>` : ""}${can(me, "receipts.create") ? '<button class="btn sec sm" data-pay>استلام</button>' : ""}</td></tr>`; }).join("")}
+        <td class="acts">${waLink(l, i) ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(l, i)}">تذكير واتساب</a>` : ""}${can(me, "pm.manage") ? '<button class="btn sec sm" data-ejar>سُدّدت عبر إيجار</button>' : ""}${can(me, "receipts.create") ? '<button class="btn ghost sm" data-pay>استلام بسند</button>' : ""}</td></tr>`; }).join("")}
       </tbody></table></div>`;
     $$("[data-pay]", view).forEach((b) => b.addEventListener("click", () => {
       const tr = b.closest("tr"); const { l, i } = rows.find((r) => r.i.id === tr.dataset.i); collect(l, i);
+    }));
+    $$("[data-ejar]", view).forEach((b) => b.addEventListener("click", () => {
+      const tr = b.closest("tr"); const { l, i } = rows.find((r) => r.i.id === tr.dataset.i); ejarDialog(l, i, () => dispatchEvent(new HashChangeEvent("hashchange")));
     }));
   };
   $("#w").addEventListener("input", draw); draw();
