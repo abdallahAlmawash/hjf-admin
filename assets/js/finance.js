@@ -52,7 +52,7 @@ async function viewMonthly(me) {
         <section class="panel"><header><h2>أمانات الملاك هذا الشهر</h2></header>${catTable([...byCat(cur.m, "trust", "in").map(([k, v]) => ["مقبوض: " + k, v]), ...byCat(cur.m, "trust", "out").map(([k, v]) => ["محوّل: " + k, v])])}</section>
       </div>
     </div>
-    <p class="muted" style="font-size:13px;margin-top:14px">الأرقام من الدفتر بنفس تصنيفه (${Object.values(CLASSES).slice(0, 3).join("، ")}...): إيجارات الملاك والتأمينات أمانات لا تُحسب دخلاً، وأتعاب الإدارة المقتطعة منها تُحسب إيراداً. السندات الملغاة والقيود المعكوسة مستبعدة. هذه دفاتر داخلية، والفواتير الضريبية تصدر من مزوّد معتمد لدى هيئة الزكاة.</p>`;
+    <p class="muted" style="font-size:14.5px;margin-top:14px">الأرقام من الدفتر بنفس تصنيفه (${Object.values(CLASSES).slice(0, 3).join("، ")}...): إيجارات الملاك والتأمينات أمانات لا تُحسب دخلاً، وأتعاب الإدارة المقتطعة منها تُحسب إيراداً. السندات الملغاة والقيود المعكوسة مستبعدة. هذه دفاتر داخلية، والفواتير الضريبية تصدر من مزوّد معتمد لدى هيئة الزكاة.</p>`;
 }
 const catTable = (a) => !a.length ? '<div class="empty">لا توجد حركة</div>' :
   `<table class="t"><tbody>${a.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="amt ltr">${sar(v)}</td></tr>`).join("")}</tbody></table>`;

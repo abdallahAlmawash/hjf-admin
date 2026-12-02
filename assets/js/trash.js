@@ -90,21 +90,21 @@ async function viewTrash(me) {
   setHead("سلة المحذوفات", "الإدارة");
   const { docs, items } = await store.listTrash();
   view.innerHTML = `
-    <p class="muted" style="margin:0 0 16px;font-size:13.5px">كل ما يحذفه أي موظف يصل هنا، ولا يراه غيرك. تقدر تطّلع عليه وتنزّله وتعرف من حذفه ولماذا، وتسترجعه فيرجع لمكانه كما كان.</p>
-    <section class="panel" style="margin-bottom:20px"><header><h2>السندات والعقود المحذوفة</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${docs.length}</span></header>
+    <p class="muted" style="margin:0 0 16px;font-size:15px">كل ما يحذفه أي موظف يصل هنا، ولا يراه غيرك. تقدر تطّلع عليه وتنزّله وتعرف من حذفه ولماذا، وتسترجعه فيرجع لمكانه كما كان.</p>
+    <section class="panel" style="margin-bottom:20px"><header><h2>السندات والعقود المحذوفة</h2><div class="sp"></div><span class="muted" style="font-size:14px">${docs.length}</span></header>
       ${docs.length ? `<div class="scroll"><table class="t"><thead><tr><th>المستند</th><th>الطرف</th><th class="amt">المبلغ</th><th>سبب الإلغاء</th><th>حذفه</th><th>سبب الحذف</th><th></th></tr></thead><tbody>
-      ${docs.map((r) => `<tr data-id="${r.id}"><td><b style="font-weight:600">${DOC_LABEL[r.doc_type] || ""}</b><br><span class="ref ltr" style="font-size:12.5px">${esc(r.ref_no)}</span><br><small class="muted">${fmtDate(r.issue_date)} · أصدره ${esc(r.created_by_name)}</small></td>
-        <td>${esc(r.party_name)}</td><td class="amt ltr">${r.amount ? sar(r.amount) : ""}</td><td style="max-width:220px;font-size:13px">${esc(r.void_reason || "")}</td>
+      ${docs.map((r) => `<tr data-id="${r.id}"><td><b style="font-weight:600">${DOC_LABEL[r.doc_type] || ""}</b><br><span class="ref ltr" style="font-size:14px">${esc(r.ref_no)}</span><br><small class="muted">${fmtDate(r.issue_date)} · أصدره ${esc(r.created_by_name)}</small></td>
+        <td>${esc(r.party_name)}</td><td class="amt ltr">${r.amount ? sar(r.amount) : ""}</td><td style="max-width:220px;font-size:14.5px">${esc(r.void_reason || "")}</td>
         <td>${esc(r.deleted_by_name)}<br><small class="muted">${fmtDT(r.deleted_at)}</small></td>
-        <td style="max-width:220px;font-size:13px"><b style="font-weight:600">${esc(r.delete_code || "")}</b>${r.delete_reason ? `<br>${esc(r.delete_reason)}` : ""}</td>
+        <td style="max-width:220px;font-size:14.5px"><b style="font-weight:600">${esc(r.delete_code || "")}</b>${r.delete_reason ? `<br>${esc(r.delete_reason)}` : ""}</td>
         <td class="acts"><button class="btn ghost sm" data-dl>${icon("dl")}<span class="sr">تنزيل</span></button><button class="btn sec sm" data-rd>استرجاع</button></td></tr>`).join("")}
       </tbody></table></div>` : '<div class="empty">لا توجد مستندات محذوفة</div>'}
     </section>
-    <section class="panel"><header><h2>سجلات أخرى محذوفة</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${items.length}</span></header>
+    <section class="panel"><header><h2>سجلات أخرى محذوفة</h2><div class="sp"></div><span class="muted" style="font-size:14px">${items.length}</span></header>
       ${items.length ? `<div class="scroll"><table class="t"><thead><tr><th>النوع</th><th>البيان</th><th>حذفه</th><th>سبب الحذف</th><th></th></tr></thead><tbody>
       ${items.map((t) => `<tr data-t="${t.id}"><td>${esc(ITEM_LABEL[t.src_table] || t.src_table)}</td><td>${esc(t.title || "")}${t.payload?.amount || t.payload?.debit || t.payload?.credit ? `<br><small class="muted ltr">${sar(t.payload.amount || t.payload.debit || t.payload.credit)}</small>` : ""}</td>
         <td>${esc(t.deleted_by_name)}<br><small class="muted">${fmtDT(t.deleted_at)}</small></td>
-        <td style="max-width:260px;font-size:13px"><b style="font-weight:600">${esc(t.reason_code || "")}</b>${t.reason ? `<br>${esc(t.reason)}` : ""}</td>
+        <td style="max-width:260px;font-size:14.5px"><b style="font-weight:600">${esc(t.reason_code || "")}</b>${t.reason ? `<br>${esc(t.reason)}` : ""}</td>
         <td class="acts"><button class="btn ghost sm" data-show>عرض</button><button class="btn ghost sm" data-csv>${icon("dl")}<span class="sr">تنزيل</span></button><button class="btn sec sm" data-ri>استرجاع</button></td></tr>`).join("")}
       </tbody></table></div>` : '<div class="empty">لا توجد سجلات محذوفة</div>'}
     </section>`;

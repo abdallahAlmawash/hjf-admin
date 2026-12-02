@@ -160,7 +160,7 @@ async function viewReceipts(_m, type = "receipt", arg) {
       <select class="in" id="fm"><option value="">كل طرق الدفع</option>${Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
       <input class="in ltr" id="mo" type="month" style="max-width:170px">
       <select class="in" id="fs"><option value="">كل الحالات</option><option value="issued">سارية</option><option value="void">ملغاة</option></select>
-      <div class="sp"></div><span class="muted" id="sum" style="font-size:13.5px"></span>
+      <div class="sp"></div><span class="muted" id="sum" style="font-size:15px"></span>
     </div>
     <section class="panel" id="list"></section>`;
   const draw = () => {
@@ -317,7 +317,7 @@ async function viewNewReceipt(_m, type = "receipt", draftId) {
       <div class="db">
         <dl class="kv"><dt>${V.partyShort}</dt><dd>${esc(d.party_name)}</dd><dt>المبلغ</dt><dd><span class="ltr">${sar(d.amount)}</span> ر.س</dd>
         <dt>كتابةً</dt><dd style="font-weight:500">${esc(tafqeet(d.amount))}</dd><dt>الطريقة</dt><dd>${METHODS[d.data.method]}</dd><dt>التاريخ</dt><dd class="ltr" style="text-align:right">${greg(d.issue_date)}</dd></dl>
-        <p class="muted" style="margin:0;font-size:13.5px">بعد الإصدار يُقفل السند ولا يمكن تعديله. لتصحيح أي خطأ يُلغى السند ويُصدر غيره.</p>
+        <p class="muted" style="margin:0;font-size:15px">بعد الإصدار يُقفل السند ولا يمكن تعديله. لتصحيح أي خطأ يُلغى السند ويُصدر غيره.</p>
         <label class="chk"><input type="checkbox" id="istamp" checked> مختوم بختم الشركة</label>
         <div class="alert err" id="ie" hidden></div>
       </div>
@@ -348,7 +348,7 @@ async function viewNewReceipt(_m, type = "receipt", draftId) {
 
 function issuedDialog(row, blob, opt = {}) {
   modal(`<header><h3>صدر السند ${esc(row.ref_no)}</h3></header>
-    <div class="db"><p class="muted" style="margin:0;font-size:13.5px">نُزّل ملف PDF مقفول على جهازك. إذا لم يبدأ التنزيل اضغط "تنزيل مرة أخرى".</p>
+    <div class="db"><p class="muted" style="margin:0;font-size:15px">نُزّل ملف PDF مقفول على جهازك. إذا لم يبدأ التنزيل اضغط "تنزيل مرة أخرى".</p>
     <div class="paper" id="ip"><div class="stage" id="is"></div></div></div>
     <footer><button class="btn" id="again" type="button">${icon("dl")}تنزيل مرة أخرى</button><button class="btn sec" id="done" type="button">تم</button></footer>`, (d) => {
     $("#is", d).appendChild(renderReceipt(row, opt));
@@ -388,7 +388,7 @@ async function viewStaff() {
       ${[["owner", 1, 1, 1, 1], ["admin", 1, 1, 1, 0], ["accountant", 1, 1, 1, 0], ["agent", 1, 0, 0, 0], ["viewer", 0, 1, 0, 0]].map(([k, ...v]) =>
         `<tr><td>${ROLES[k]}</td>${v.map((x) => `<td>${x ? "نعم" : '<span class="muted">لا</span>'}</td>`).join("")}</tr>`).join("")}
       </tbody></table></div>
-      <div class="body muted" style="font-size:13px;padding-top:10px">موظف المبيعات والتأجير يرى السندات التي أصدرها هو فقط. هذه القواعد مطبّقة على الخادم نفسه، وليست مجرد إخفاء في الواجهة.</div>
+      <div class="body muted" style="font-size:14.5px;padding-top:10px">موظف المبيعات والتأجير يرى السندات التي أصدرها هو فقط. هذه القواعد مطبّقة على الخادم نفسه، وليست مجرد إخفاء في الواجهة.</div>
     </section>`;
 
   $("#add").addEventListener("click", addStaffDialog);
@@ -473,7 +473,7 @@ async function viewAccount() {
           <dt class="muted">الجوال</dt><dd style="margin:0" class="ltr">${localPhone(me.phone)}</dd>
           <dt class="muted">الدور</dt><dd style="margin:0">${ROLES[me.role]}</dd>
         </dl>
-        <p class="muted" style="font-size:13px;margin:16px 0 0">لتغيير الاسم أو الرقم تواصل مع الإدارة.</p></div>
+        <p class="muted" style="font-size:14.5px;margin:16px 0 0">لتغيير الاسم أو الرقم تواصل مع الإدارة.</p></div>
       </section>
     </div>`;
   $("#cf").addEventListener("submit", async (e) => {

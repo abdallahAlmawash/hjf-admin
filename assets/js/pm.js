@@ -234,7 +234,7 @@ async function viewLease(me, id) {
             <td>${instStatus(l, i, today)}${paysOf(i).map((x) => `<br><small class="muted ltr">${esc(x.receipt_ref)} · ${sar(x.amount)}</small>`).join("")}${(i.ejar || []).map((x) => `<br><small class="muted">عبر إيجار · <span class="ltr">${sar(x.amount)}</span>${x.paid_on ? ` · ${fmtDate(x.paid_on)}` : ""}</small>${M ? ` <button class="linkx" data-unejar="${x.id}" title="تراجع عن هذا السداد">تراجع</button>` : ""}`).join("")}</td>
             <td class="acts">${open && waLink(l, i) ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(l, i)}">واتساب</a>` : ""}${open && M ? `<button class="btn sec sm" data-ejar="${i.id}">سداد عبر إيجار</button>` : ""}${open && can(me, "receipts.create") ? `<button class="btn ghost sm" data-pay="${i.id}" title="إذا استلمنا المبلغ نحن">استلام بسند</button>` : ""}</td></tr>`; }).join("")}
           </tbody></table></div>
-          <p class="muted" style="font-size:12.5px;margin:10px 16px 14px">التذكير يظهر في الرئيسية قبل الاستحقاق بـ${PAY_REMIND} أيام، ويوم الاستحقاق، وطوال مهلة السداد، ثم كمتأخرات. «سداد عبر إيجار» يسجل المبلغ (كامل أو جزئي) ويُقفل الدفعة عند اكتمالها، بدون سند ولا قيد ولا إيراد، لأن المستأجر يدفع للمالك مباشرة عبر المنصة. «استلام بسند» فقط إذا استلمنا المبلغ نحن.</p>
+          <p class="muted" style="font-size:14px;margin:10px 16px 14px">التذكير يظهر في الرئيسية قبل الاستحقاق بـ${PAY_REMIND} أيام، ويوم الاستحقاق، وطوال مهلة السداد، ثم كمتأخرات. «سداد عبر إيجار» يسجل المبلغ (كامل أو جزئي) ويُقفل الدفعة عند اكتمالها، بدون سند ولا قيد ولا إيراد، لأن المستأجر يدفع للمالك مباشرة عبر المنصة. «استلام بسند» فقط إذا استلمنا المبلغ نحن.</p>
         </section>
         <section class="panel"><header><h2>سجل المتابعة</h2></header>
           ${M ? `<form class="fu-add" id="fu"><select class="in" name="kind"><option>اتصال</option><option>رسالة واتساب</option><option>وعد بالسداد</option><option>زيارة</option><option>تجديد العقد</option><option>أخرى</option></select>
@@ -246,7 +246,7 @@ async function viewLease(me, id) {
         <section class="panel"><header><h2>التجديد</h2></header><div class="pad">
           <dl class="kv">${kvRows([["نهاية العقد", fmtDate(l.end_date)], ["التجديد التلقائي", l.auto_renew !== false ? "نعم، لمدة مماثلة" : "لا"],
             ["آخر موعد لإيقاف التجديد", l.auto_renew !== false ? `${fmtDate(nb)} <small class="muted">${nLeft >= 0 ? `(بعد ${nLeft} يوم)` : "(فات)"}</small>` : ""], ["القرار", RENEW[dec]], ["ملاحظة القرار", esc(l.renew_note || "")]])}</dl>
-          <p class="muted" style="font-size:12.5px;margin:10px 0">في إيجار يتجدد العقد تلقائياً ما لم يُبلَّغ الطرف الآخر قبل ${Number(D.notice_days) || NOTICE_DAYS} يوماً من نهايته. التذكير يبدأ قبل ${END_REMIND} يوماً، ويتوقف بعد تسجيل القرار.</p>
+          <p class="muted" style="font-size:14px;margin:10px 0">في إيجار يتجدد العقد تلقائياً ما لم يُبلَّغ الطرف الآخر قبل ${Number(D.notice_days) || NOTICE_DAYS} يوماً من نهايته. التذكير يبدأ قبل ${END_REMIND} يوماً، ويتوقف بعد تسجيل القرار.</p>
           ${M && l.status === "active" ? `<form id="rn" class="rn"><div class="seg">${Object.entries(RENEW).map(([k, v]) => `<label><input type="radio" name="d" value="${k}"${k === dec ? " checked" : ""}><span>${v}</span></label>`).join("")}</div>
             <input class="in" name="note" maxlength="300" placeholder="ملاحظة (اختياري): مثال تم الاتفاق على رفع الإيجار" value="${esc(l.renew_note || "")}"><button class="btn sec sm" type="submit">حفظ القرار</button></form>` : ""}
         </div></section>
@@ -310,7 +310,7 @@ export function ejarDialog(l, i, done) {
       <div class="seg" id="ejk"><label><input type="radio" name="ejk" value="full" checked><span>سداد كامل المتبقي</span></label><label><input type="radio" name="ejk" value="part"><span>سداد جزئي</span></label></div>
       <label class="field" id="ejaw" hidden><span>المبلغ المسدد (ر.س)</span><input class="in ltr" id="eja" inputmode="decimal" style="text-align:right;font-weight:600" placeholder="مثال: ${sar(Math.round(rem / 2))}"></label>
       <label class="field"><span>تاريخ السداد <em>(اختياري)</em></span><input class="in ltr" type="date" id="ejd" max="${today}" style="text-align:right"></label>
-      <p class="muted" style="margin:0;font-size:13px">لا يصدر سند، ولا يدخل شيء في الإيرادات أو الدفاتر أو أمانات المالك، لأن المستأجر دفع للمالك مباشرة عبر المنصة. السداد الجزئي يُبقي الباقي مستحقاً أو متأخراً حتى يكتمل.</p>
+      <p class="muted" style="margin:0;font-size:14.5px">لا يصدر سند، ولا يدخل شيء في الإيرادات أو الدفاتر أو أمانات المالك، لأن المستأجر دفع للمالك مباشرة عبر المنصة. السداد الجزئي يُبقي الباقي مستحقاً أو متأخراً حتى يكتمل.</p>
       <div class="alert err" id="eje" hidden></div>
     </div>
     <footer><button class="btn" id="ejgo" type="button">تسجيل السداد</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
@@ -341,7 +341,7 @@ async function editLeaseDialog(l, done) {
       <label class="field"><span>مهلة الإشعار قبل النهاية (يوم)</span><input class="in ltr" name="notice" inputmode="numeric" value="${Number(D.notice_days) || NOTICE_DAYS}" style="text-align:right"></label></div>
       <label class="field"><span>إدارة الأملاك <em>(الأتعاب تُحسب فقط إذا كان العقار مُداراً بعقد)</em></span><select class="in" name="property_id"><option value="">بدون إدارة أملاك (لا أتعاب)</option>${props.map((p) => `<option value="${p.id}"${l.property_id === p.id ? " selected" : ""}>${esc(p.name)} · أتعاب ${Number(p.mgmt_fee_pct)}٪${p.status === "ended" ? " (انتهت الإدارة)" : ""}</option>`).join("")}</select></label>
       <label class="chk"><input type="checkbox" name="auto_renew"${l.auto_renew !== false ? " checked" : ""}> العقد يتجدد تلقائياً في إيجار</label>
-      <p class="muted" style="font-size:12.5px;margin:0">المدة والإيجار وجدول الدفعات لا تُعدَّل هنا حتى لا تختلف عن السندات. إن كان فيها خطأ احذف العقد وأدخله من جديد.</p>
+      <p class="muted" style="font-size:14px;margin:0">المدة والإيجار وجدول الدفعات لا تُعدَّل هنا حتى لا تختلف عن السندات. إن كان فيها خطأ احذف العقد وأدخله من جديد.</p>
       <div class="alert err" id="ee" hidden></div>
     </form>
     <footer><button class="btn" id="ego" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
@@ -397,7 +397,7 @@ async function viewDues(me) {
   const rows = leases.flatMap((l) => l.inst.filter((i) => isOpen(l, i)).map((i) => ({ l, i })))
     .sort((a, b) => a.i.due_date.localeCompare(b.i.due_date));
   view.innerHTML = `${tabs("pm-dues")}
-    <div class="tools"><select class="in" id="w"><option value="60">المتأخرة والمستحقة خلال شهرين</option><option value="0">المتأخرة فقط</option><option value="9999">كل الدفعات غير المدفوعة</option></select><div class="sp"></div><span class="muted" id="sum" style="font-size:13.5px"></span></div>
+    <div class="tools"><select class="in" id="w"><option value="60">المتأخرة والمستحقة خلال شهرين</option><option value="0">المتأخرة فقط</option><option value="9999">كل الدفعات غير المدفوعة</option></select><div class="sp"></div><span class="muted" id="sum" style="font-size:15px"></span></div>
     <section class="panel" id="list"></section>`;
   const draw = () => {
     const w = Number($("#w").value);
@@ -447,7 +447,7 @@ function personDialog(kind, done) {
       <div class="row c2"><label class="field"><span>الجوال</span><input class="in ltr" name="phone" placeholder="05XXXXXXXX" style="text-align:right"></label>
       <label class="field"><span>رقم الهوية / السجل <em>(اختياري)</em></span><input class="in ltr" name="national_id" maxlength="20" style="text-align:right"></label></div>
       ${owner ? `<label class="field"><span>الآيبان <em>(لتحويل صافي الإيجار)</em></span><input class="in ltr" name="iban" maxlength="34" placeholder="SA" style="text-align:right"></label>
-      <p class="muted" style="font-size:12.5px;margin:0">المالك يُضاف بدون أتعاب إدارة. إذا صار بينكم عقد إدارة أملاك، أضف عقاره من «إدارة الأملاك» وحدّد نسبة الأتعاب حسب العقد.</p>` : ""}
+      <p class="muted" style="font-size:14px;margin:0">المالك يُضاف بدون أتعاب إدارة. إذا صار بينكم عقد إدارة أملاك، أضف عقاره من «إدارة الأملاك» وحدّد نسبة الأتعاب حسب العقد.</p>` : ""}
       <div class="alert err" id="pe" hidden></div>
     </form>
     <footer><button class="btn" id="pgo" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
@@ -489,7 +489,7 @@ async function viewNewLease(me) {
       </fieldset>
       <fieldset><legend>نوع العقد</legend>
         <div class="seg usage">${["سكني", "تجاري"].map((u) => `<label><input type="radio" name="usage" value="${u}"><span>${u}</span></label>`).join("")}</div>
-        <p class="muted" id="usehint" style="font-size:12.5px;margin:8px 0 0">السكني معفى من ضريبة القيمة المضافة، والتجاري (محل، مكتب، معرض، مستودع) تُضاف عليه ١٥٪ إذا كان المؤجر مسجلاً في الضريبة.</p>
+        <p class="muted" id="usehint" style="font-size:14px;margin:8px 0 0">السكني معفى من ضريبة القيمة المضافة، والتجاري (محل، مكتب، معرض، مستودع) تُضاف عليه ١٥٪ إذا كان المؤجر مسجلاً في الضريبة.</p>
       </fieldset>
       <fieldset><legend>الأطراف</legend>
         <label class="field"><span>المالك (المؤجر)</span><div class="pwbox"><select class="in" name="owner_id">${opts(owners)}</select><button class="btn sec" type="button" data-new="owner">جديد</button></div></label>
@@ -641,7 +641,7 @@ async function viewStatement(me, arg) {
   };
   const drawExp = () => {
     const xs = data.expenses.filter(inPeriod).sort((a, b) => a.spent_on.localeCompare(b.spent_on));
-    $("#expl").innerHTML = !f.owner.value ? "" : xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}</small></span><b class="ltr">${sar(x.amount)}</b>${M && !locked ? '<button class="btn ghost sm" type="button" data-delx>حذف</button>' : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:12.5px;margin:0 0 8px">لا توجد مصروفات في هذه الفترة.</p>';
+    $("#expl").innerHTML = !f.owner.value ? "" : xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}</small></span><b class="ltr">${sar(x.amount)}</b>${M && !locked ? '<button class="btn ghost sm" type="button" data-delx>حذف</button>' : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:14px;margin:0 0 8px">لا توجد مصروفات في هذه الفترة.</p>';
     $$("[data-delx]", f).forEach((b) => b.addEventListener("click", () => {
       const x = data.expenses.find((e) => e.id === b.closest("li").dataset.id);
       deleteItemDialog("pm_owner_expenses", x.id, `المصروف «${x.description}» (${sar(x.amount)} ر.س)`, () => { data.expenses = data.expenses.filter((e) => e.id !== x.id); draw(); });

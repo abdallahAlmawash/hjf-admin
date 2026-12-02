@@ -41,9 +41,9 @@ async function viewProps(me, ownerFilter) {
     <div class="tools"><select class="in" id="fo"><option value="">كل الملاك</option>${owners.map((o) => `<option value="${o.id}"${ownerFilter === o.id ? " selected" : ""}>${esc(o.full_name)}</option>`).join("")}</select>
       <label class="chk"><input type="checkbox" id="fe"> إظهار العقارات المنتهية إدارتها</label></div>
     <section class="panel" id="plist"></section>
-    ${noMgmt.length ? `<section class="panel"><header><h2>ملاك بدون إدارة أملاك</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">عقودهم بدون أتعاب إدارة (٠٪)</span></header>
+    ${noMgmt.length ? `<section class="panel"><header><h2>ملاك بدون إدارة أملاك</h2><div class="sp"></div><span class="muted" style="font-size:14px">عقودهم بدون أتعاب إدارة (٠٪)</span></header>
       <div class="pad" style="display:flex;flex-wrap:wrap;gap:8px">${noMgmt.map((o) => `<a class="tag" href="#owner~${o.id}">${esc(o.full_name)}</a>`).join("")}</div></section>` : ""}
-    <p class="muted" style="font-size:12.5px">المالك يُضاف بدون أتعاب. لما يصير بينكم عقد إدارة أملاك، أضف العقار هنا بنسبة الأتعاب اللي في العقد، واربط به عقود الإيجار. الأتعاب تنحسب فقط على الدفعات المحصّلة خلال مدة عقد الإدارة.</p>`;
+    <p class="muted" style="font-size:14px">المالك يُضاف بدون أتعاب. لما يصير بينكم عقد إدارة أملاك، أضف العقار هنا بنسبة الأتعاب اللي في العقد، واربط به عقود الإيجار. الأتعاب تنحسب فقط على الدفعات المحصّلة خلال مدة عقد الإدارة.</p>`;
   const draw = () => {
     const fo = $("#fo").value, fe = $("#fe").checked;
     const list = props.filter((p) => (!fo || p.owner_id === fo) && (fe || p.status === "active"));
@@ -161,7 +161,7 @@ async function viewReport(me, arg) {
   const editDoc = arg?.startsWith("doc:") ? await store.pm.list("pm_owner_docs").then((a) => a.find((x) => x.id === arg.slice(4) && x.kind === "report")).catch(() => null) : null;
   const pre = editDoc?.data?.in || { owner: arg && data.O[arg] ? arg : "", kind: "m" };
   const locked = editDoc?.status === "delivered";
-  const chip = (k, x) => `<label class="chip"><input type="checkbox" name="${k}_opt" value="${esc(x)}"${(pre[k + "_opts"] || []).includes(x) ? " checked" : ""}><span>${esc(x)}</span></label>`;
+  const opt = (k, x) => `<label><input type="checkbox" name="${k}_opt" value="${esc(x)}"${(pre[k + "_opts"] || []).includes(x) ? " checked" : ""}>${esc(x)}</label>`;
   view.innerHTML = `${tabs("pm-report")}
     ${editDoc ? `<div class="alert ${locked ? "warn" : ""}" style="margin-bottom:14px">${locked ? "هذا التقرير <b>سُلِّم للمالك</b> ولا يُعدَّل. تقدر تنزله فقط." : `تعدّل تقريراً صدر في ${fmtDate(rday(editDoc.created_at))} ولم يُسلَّم بعد.`}</div>` : ""}
     <section class="panel"><form id="rf" class="rep" novalidate><div class="pad">
@@ -174,11 +174,24 @@ async function viewReport(me, arg) {
       <div class="row c4"><label class="field"><span>من</span><input class="in ltr" type="date" name="from" value="${esc(pre.from || "")}" style="text-align:right"></label>
         <label class="field"><span>إلى</span><input class="in ltr" type="date" name="to" value="${esc(pre.to || "")}" style="text-align:right"></label></div>
       <div class="repcols">${Object.entries(SEC).map(([k, [t, hint]]) => `<div class="repcol"><h3>${t}</h3><small class="muted">${hint}</small>
-        <div class="chips wrap">${REPORT_OPTS[k].map((x) => chip(k, x)).join("")}</div>
+        <details class="mpick" data-k="${k}"><summary><span>اختر من القائمة</span><b hidden>0</b></summary><div class="mp-list">${REPORT_OPTS[k].map((x) => opt(k, x)).join("")}</div></details>
+        <div class="mp-sel" data-sel="${k}"></div>
         <textarea class="in" name="${k}" rows="3" maxlength="2000" placeholder="إضافة بنود أخرى، كل سطر بند">${esc(pre[k] || "")}</textarea></div>`).join("")}</div>
       <div class="foot" style="padding:0">${M && !locked ? `<button class="btn" type="button" id="rsave">${editDoc ? "حفظ التعديل" : "إصدار وحفظ في السجل"}</button>` : ""}<button class="btn sec" type="button" id="rdl">${icon("dl")}تنزيل PDF</button><button class="btn ghost" type="button" id="rpv">معاينة</button><a class="btn ghost" href="#pm-docs">سجل التقارير</a></div>
     </div></form><div class="paper pages" id="rpaper" hidden></div></section>`;
   const f = $("#rf");
+  // القوائم المنسدلة متعددة الاختيار: عدد المختار، والمختار يظهر تحتها ويُشال بضغطة
+  const syncPick = (k) => {
+    const on = $$(`[name=${k}_opt]`, f).filter((x) => x.checked), b = $(`.mpick[data-k=${k}] summary b`, f);
+    b.textContent = on.length; b.hidden = !on.length;
+    $(`[data-sel=${k}]`, f).innerHTML = on.map((x) => `<span>${esc(x.value)}<button type="button" data-un="${esc(x.value)}" aria-label="إزالة">×</button></span>`).join("");
+    $$(`[data-sel=${k}] [data-un]`, f).forEach((u) => u.addEventListener("click", () => { on.find((x) => x.value === u.dataset.un).checked = false; syncPick(k); }));
+  };
+  Object.keys(SEC).forEach((k) => { syncPick(k); $$(`[name=${k}_opt]`, f).forEach((x) => x.addEventListener("change", () => syncPick(k))); });
+  const closePicks = (e) => $$(".mpick[open]", f).forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  document.addEventListener("click", closePicks);
+  addEventListener("hashchange", () => document.removeEventListener("click", closePicks), { once: true });
+  $$(".mpick", f).forEach((d) => d.addEventListener("toggle", () => { if (d.open) $$(".mpick[open]", f).forEach((o) => o !== d && (o.open = false)); }));
   const fillProps = () => {
     const ps = data.props.filter((p) => p.owner_id === f.owner.value);
     f.prop.innerHTML = `<option value="">كل عقارات المالك</option>${ps.map((p) => `<option value="${p.id}"${pre.prop === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}`;

@@ -19,7 +19,7 @@ async function viewDrafts(me) {
   if (!canDraft(me) && !can(me, "receipts.view_all")) return (location.hash = "#home");
   setHead("المسودات", "المستندات");
   const rows = await store.drafts.list();
-  view.innerHTML = `<p class="muted" style="margin:0 0 14px;font-size:13.5px">المسودة لا تأخذ رقماً ولا ختماً، وملف PDF منها مكتوب عليه "مسودة، لا يُعتد بها نظامياً". افتحها لتكملها، وعند الإصدار تختفي من هنا.</p>
+  view.innerHTML = `<p class="muted" style="margin:0 0 14px;font-size:15px">المسودة لا تأخذ رقماً ولا ختماً، وملف PDF منها مكتوب عليه "مسودة، لا يُعتد بها نظامياً". افتحها لتكملها، وعند الإصدار تختفي من هنا.</p>
     <div class="tools"><input class="in" id="q" type="search" placeholder="بحث"><select class="in" id="k"><option value="">كل الأنواع</option><option value="receipt">سندات القبض</option><option value="payment">سندات الصرف</option><option value="contract">العقود والنماذج</option></select></div>
     <section class="panel" id="list"></section>`;
   const draw = () => {
@@ -75,7 +75,7 @@ async function viewStaffFile(me, id) {
   const rows = [...files].sort((a, b) => a.category.localeCompare(b.category) || b.created_at.localeCompare(a.created_at));
   view.innerHTML = `<div class="lease-top"><a class="btn ghost sm" href="#staff-files">كل الموظفين</a></div>
     <div class="grid2">
-      <section class="panel"><header><h2>المستندات</h2><div class="sp"></div><span class="muted cnt" style="font-size:12.5px">${rows.length}</span></header>
+      <section class="panel"><header><h2>المستندات</h2><div class="sp"></div><span class="muted cnt" style="font-size:14px">${rows.length}</span></header>
         ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>النوع</th><th>الوصف</th><th class="hide-m">الرقم</th><th>الانتهاء</th><th class="hide-m">أُضيف</th><th></th></tr></thead><tbody>
         ${rows.map((f) => `<tr data-id="${f.id}"><td><span class="tag">${esc(f.category)}</span></td><td><b style="font-weight:600">${esc(f.label)}</b>${f.note ? `<br><small class="muted">${esc(f.note)}</small>` : ""}<br><small class="muted ltr">${esc(f.file_name || "")}${f.size_bytes ? ` · ${kb(f.size_bytes)}` : ""}</small></td>
           <td class="hide-m ltr num" style="text-align:right">${esc(f.doc_no || "")}</td><td>${expTag(f.expires_on, today)}</td><td class="hide-m num">${fmtDate(String(f.created_at).slice(0, 10))}</td>

@@ -36,7 +36,7 @@ async function viewGl(me) {
   }).sort((a, b) => String(a.entry_date).localeCompare(String(b.entry_date)) || Number(a.seq || 0) - Number(b.seq || 0));
   const today = riyadhToday(), first = rows[0]?.entry_date || today;
   view.innerHTML = `
-    ${edit ? "" : '<div class="alert" style="margin-bottom:14px;font-size:13.5px">اطلاع فقط. الإضافة والتعديل والحذف للمدير المالي.</div>'}
+    ${edit ? "" : '<div class="alert" style="margin-bottom:14px;font-size:15px">اطلاع فقط. الإضافة والتعديل والحذف للمدير المالي.</div>'}
     <div class="stats" id="st"></div>
     <div class="tools">
       <label class="field sm"><span>من</span><input class="in ltr" type="date" id="from" value="${first.slice(0, 10)}" style="text-align:right"></label>
@@ -48,7 +48,7 @@ async function viewGl(me) {
       <input class="in" id="q" type="search" placeholder="بحث في البيان أو المرجع">
     </div>
     <section class="panel" id="list"></section>
-    <p class="muted" style="font-size:12.5px;margin-top:12px">نفس أعمدة ملف المدير المالي: كل مبلغ يدخل في <b>المقبوضات</b>، وكل مبلغ يخرج (مصروف أو حوالة أو عمولة تحويل) في <b>المدفوعات</b>، والرصيد يتحدث بعد كل حركة. سندات القبض والصرف تنضاف هنا تلقائياً. إلغاء السند يجعل قيده "ملغى" ويخرجه من الرصيد. إيجارات الملاك أمانة لهم وليست دخلاً للشركة، وأتعاب الإدارة منها تُحسب إيراداً.</p>`;
+    <p class="muted" style="font-size:14px;margin-top:12px">نفس أعمدة ملف المدير المالي: كل مبلغ يدخل في <b>المقبوضات</b>، وكل مبلغ يخرج (مصروف أو حوالة أو عمولة تحويل) في <b>المدفوعات</b>، والرصيد يتحدث بعد كل حركة. سندات القبض والصرف تنضاف هنا تلقائياً. إلغاء السند يجعل قيده "ملغى" ويخرجه من الرصيد. إيجارات الملاك أمانة لهم وليست دخلاً للشركة، وأتعاب الإدارة منها تُحسب إيراداً.</p>`;
   const draw = () => {
     const from = $("#from").value || "0000", to = $("#to").value || "9999", fs = $("#fs").value, fc = $("#fc").value, fv = $("#fv").checked, q = $("#q").value.trim();
     const live = rows.filter((r) => !r.voided);
@@ -112,14 +112,14 @@ function entryDialog(r, set) {
   const cats = [...new Set([...PURPOSES, ...PAY_PURPOSES, ...Object.keys(DEF_CLASS), ...Object.keys(set.classes || {})])];
   modal(`<header><h3>${r ? "تعديل حركة" : "حركة جديدة"}</h3></header>
     <form class="db" id="gf" novalidate>
-      ${r?.src_ref ? `<div class="alert" style="font-size:13px">هذا القيد أُنشئ تلقائياً من ${esc(r.src_ref.startsWith("ENT-") ? "قيد في الدفتر" : "السند " + r.src_ref)}. تعديلك هنا يخص دفترك فقط ولا يغيّر السند.</div>` : ""}
+      ${r?.src_ref ? `<div class="alert" style="font-size:14.5px">هذا القيد أُنشئ تلقائياً من ${esc(r.src_ref.startsWith("ENT-") ? "قيد في الدفتر" : "السند " + r.src_ref)}. تعديلك هنا يخص دفترك فقط ولا يغيّر السند.</div>` : ""}
       <div class="row c2"><label class="field"><span>التاريخ <em>Date</em></span><input class="in ltr" type="date" name="entry_date" value="${esc(r?.entry_date || riyadhToday())}" style="text-align:right"></label>
       <label class="field"><span>مرجع الدفع <em>Payment Reference (اختياري)</em></span><input class="in ltr" name="ref" maxlength="60" value="${esc(blank(r?.ref) ? "" : r.ref)}" style="text-align:right" placeholder="رقم الحوالة أو السند"></label></div>
       <label class="field"><span>البيان <em>Expenses</em></span><input class="in" name="description" maxlength="500" value="${esc(r?.description || "")}" placeholder="مثال: حوالة لنايف رسوم التراخيص، أو سعي تأجير مستودع"></label>
       <div class="row c2"><label class="field"><span>المقبوضات <em>Total Collection</em></span><input class="in ltr" name="debit" inputmode="decimal" value="${r?.debit || ""}" style="text-align:right" placeholder="المبلغ الداخل"></label>
       <label class="field"><span>المدفوعات <em>Total Payment</em></span><input class="in ltr" name="credit" inputmode="decimal" value="${r?.credit || ""}" style="text-align:right" placeholder="المبلغ الخارج"></label></div>
       <label class="chk" id="gfee"${r ? " hidden" : ""}><input type="checkbox" name="fee"> أضف سطر «عمولة تحويل» بعدها <input class="in ltr sm" name="fee_amt" inputmode="decimal" value="0.58" style="width:80px;text-align:right;display:inline-block"> ر.س</label>
-      <details${r && (r.name || r.category || r.note || r.reason) ? " open" : ""}><summary class="muted" style="cursor:pointer;font-size:13.5px">تفاصيل إضافية (الاسم، النوع، ملاحظة)</summary>
+      <details${r && (r.name || r.category || r.note || r.reason) ? " open" : ""}><summary class="muted" style="cursor:pointer;font-size:15px">تفاصيل إضافية (الاسم، النوع، ملاحظة)</summary>
       <label class="field"><span>الاسم</span><input class="in" name="name" maxlength="200" value="${esc(r?.name || "")}" placeholder="مثال: فهد الدوسري، أو بنك الراجحي"></label>
       <label class="field"><span>النوع <em>(يحدد هل هو إيراد أو مصروف أو أمانة)</em></span><select class="in" name="category"><option value="">بدون</option>${cats.map((c) => `<option${r?.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       <label class="field"><span>الملاحظة</span><textarea class="in" name="note" rows="2" maxlength="1000">${esc(r?.note || "")}</textarea></label>
@@ -210,7 +210,7 @@ function parseCsv(text) {
 function importDialog(existing) {
   modal(`<header><h3>استيراد قيود من Excel</h3></header>
     <div class="db" id="ib">
-      <p class="muted" style="margin:0;font-size:13.5px">ارفع ملف ‎.xlsx‎ (أو ‎.csv‎). بعدها تختار أي عمود هو التاريخ ومدين ودائن والاسم...، وتشوف معاينة قبل الحفظ. الحركات الموجودة مسبقاً في الدفتر (نفس التاريخ والمبلغ والبيان) تُتخطى تلقائياً.</p>
+      <p class="muted" style="margin:0;font-size:15px">ارفع ملف ‎.xlsx‎ (أو ‎.csv‎). بعدها تختار أي عمود هو التاريخ ومدين ودائن والاسم...، وتشوف معاينة قبل الحفظ. الحركات الموجودة مسبقاً في الدفتر (نفس التاريخ والمبلغ والبيان) تُتخطى تلقائياً.</p>
       <label class="field"><span>الملف</span><input class="in" type="file" id="ifile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
       <div id="imap"></div>
       <div class="alert err" id="ie" hidden></div>
@@ -265,7 +265,7 @@ function importDialog(existing) {
       const clash = new Set(amtCols).size !== amtCols.length ? "اخترت نفس العمود لأكثر من خانة مبلغ (مدين ودائن). كل خانة لها عمود مختلف."
         : ["ref", "name", "note", "reason", "category"].some((k) => col[k] >= 0 && amtCols.includes(col[k])) ? "اخترت عمود المبلغ لخانة نصية (الاسم أو المرجع...). اختر لها عموداً آخر أو «لا يوجد»."
         : col.entry_date < 0 ? "اختر عمود التاريخ" : !amtCols.length ? "اختر عمود المبلغ: مدين أو دائن أو مبلغ واحد" : null;
-      if (clash) { parsed = []; $("#iprev", d).innerHTML = `<div class="alert err" style="font-size:13.5px">${clash}</div>`; $("#igo", d).disabled = true; return; }
+      if (clash) { parsed = []; $("#iprev", d).innerHTML = `<div class="alert err" style="font-size:15px">${clash}</div>`; $("#igo", d).disabled = true; return; }
       const H = data[hdr] || [];
       const seen = new Set(existing.map((g) => `${g.entry_date}|${r2(g.debit)}|${r2(g.credit)}|${(g.description || g.name || "").trim()}`));
       let bad = 0, dup = 0, swapped = 0;
@@ -299,17 +299,17 @@ function importDialog(existing) {
         const ordered = [...parsed];
         let run = ordered[0]._bal != null ? r2(ordered[0]._bal - ordered[0].debit + ordered[0].credit) : 0, miss = 0;
         ordered.forEach((g) => { run = r2(run + g.debit - g.credit); if (g._bal != null && Math.abs(run - g._bal) > 0.05) { miss++; run = g._bal; } });
-        balNote = miss ? `<div class="alert warn" style="font-size:13px">رصيد ${miss} صف لا يطابق عمود الرصيد في الملف. غالباً فيه صفوف لم تُقرأ (مثل مصروفات في عمود آخر) أو عمود مربوط خطأ. راجع الربط قبل الاستيراد.</div>`
-          : '<div class="alert ok" style="font-size:13px">الرصيد يطابق عمود الرصيد في الملف في كل الصفوف.</div>';
+        balNote = miss ? `<div class="alert warn" style="font-size:14.5px">رصيد ${miss} صف لا يطابق عمود الرصيد في الملف. غالباً فيه صفوف لم تُقرأ (مثل مصروفات في عمود آخر) أو عمود مربوط خطأ. راجع الربط قبل الاستيراد.</div>`
+          : '<div class="alert ok" style="font-size:14.5px">الرصيد يطابق عمود الرصيد في الملف في كل الصفوف.</div>';
       }
       parsed.forEach((g) => delete g._bal);
       const tD = r2(parsed.reduce((a, g) => a + g.debit, 0)), tC = r2(parsed.reduce((a, g) => a + g.credit, 0));
       const dts = parsed.map((g) => g.entry_date).sort();
-      const swNote = swapped ? `<div class="alert" style="font-size:13px">صححت ${swapped} تاريخ قلبها Excel (اليوم مكان الشهر)، مثل 1/5 انقرأت 5 يناير وهي 1 مايو. التصحيح حسب ترتيب الحركات في الملف.</div>` : "";
-      $("#iprev", d).innerHTML = swNote + balNote + `<div class="alert ${parsed.length ? "" : "err"}" style="font-size:13.5px"><b>${parsed.length}</b> قيد جاهز للاستيراد${dts.length ? ` من ${fmtDate(dts[0])} إلى ${fmtDate(dts.at(-1))}` : ""} · المقبوضات <b class="ltr">${sar(tD)}</b> · المدفوعات <b class="ltr">${sar(tC)}</b> · الرصيد <b class="ltr">${sar(r2(tD - tC))}</b>${dup ? ` · ${dup} مكرر سيُتخطى` : ""}${bad ? ` · ${bad} صف بدون تاريخ أو مبلغ سيُتخطى` : ""}</div>
+      const swNote = swapped ? `<div class="alert" style="font-size:14.5px">صححت ${swapped} تاريخ قلبها Excel (اليوم مكان الشهر)، مثل 1/5 انقرأت 5 يناير وهي 1 مايو. التصحيح حسب ترتيب الحركات في الملف.</div>` : "";
+      $("#iprev", d).innerHTML = swNote + balNote + `<div class="alert ${parsed.length ? "" : "err"}" style="font-size:15px"><b>${parsed.length}</b> قيد جاهز للاستيراد${dts.length ? ` من ${fmtDate(dts[0])} إلى ${fmtDate(dts.at(-1))}` : ""} · المقبوضات <b class="ltr">${sar(tD)}</b> · المدفوعات <b class="ltr">${sar(tC)}</b> · الرصيد <b class="ltr">${sar(r2(tD - tC))}</b>${dup ? ` · ${dup} مكرر سيُتخطى` : ""}${bad ? ` · ${bad} صف بدون تاريخ أو مبلغ سيُتخطى` : ""}</div>
         ${parsed.length ? `<div class="scroll" style="max-height:260px"><table class="t"><thead><tr><th>التاريخ</th><th>البيان</th><th class="amt">المقبوضات</th><th class="amt">المدفوعات</th></tr></thead><tbody>
         ${parsed.slice(0, 12).map((g) => `<tr><td class="num">${fmtDate(g.entry_date)}</td><td>${esc(g.description || g.name || "")}</td><td class="amt ltr">${g.debit ? sar(g.debit) : ""}</td><td class="amt ltr">${g.credit ? sar(g.credit) : ""}</td></tr>`).join("")}
-        </tbody></table></div>${parsed.length > 12 ? `<p class="muted" style="font-size:12px;margin:4px 0 0">أول ١٢ قيداً للمعاينة فقط.</p>` : ""}` : ""}`;
+        </tbody></table></div>${parsed.length > 12 ? `<p class="muted" style="font-size:13.5px;margin:4px 0 0">أول ١٢ قيداً للمعاينة فقط.</p>` : ""}` : ""}`;
       $("#igo", d).disabled = !parsed.length;
     };
     $("#igo", d).addEventListener("click", async (e) => {
@@ -341,7 +341,7 @@ async function importsDialog(list, edit) {
       <td class="amt num">${x.cur?.live ?? 0}</td><td class="amt ltr">${sar(x.cur?.d || 0)}</td><td class="amt ltr">${sar(x.cur?.c || 0)}</td>
       <td class="acts">${x.file_path && edit ? `<button class="btn sec sm" data-dl>${icon("dl")}الملف الأصلي</button>` : ""}${!x.file_path && !x.legacy && edit ? '<button class="btn sec sm" data-att>إرفاق الملف الأصلي</button>' : ""}${edit && x.cur?.n ? '<button class="btn ghost sm" data-delb>حذف القيود</button>' : ""}</td></tr>`).join("")}
     </tbody></table></div>` : '<div class="empty">لا يوجد استيراد بعد</div>'}
-    <p class="muted" style="font-size:12.5px;margin:0">من الآن يُحفظ ملف Excel الأصلي مع كل استيراد كما هو. حذف القيود يُرجع الدفتر كما كان قبل الاستيراد، وكل قيد يُنقل إلى سلة المحذوفات.</p>
+    <p class="muted" style="font-size:14px;margin:0">من الآن يُحفظ ملف Excel الأصلي مع كل استيراد كما هو. حذف القيود يُرجع الدفتر كما كان قبل الاستيراد، وكل قيد يُنقل إلى سلة المحذوفات.</p>
     </div><footer><button class="btn sec" data-close type="button">إغلاق</button></footer>`, (d) => {
     const of = (b) => rows.find((x) => x.batch === b.closest("tr").dataset.b);
     $$("[data-dl]", d).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.gl.importUrl(of(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));

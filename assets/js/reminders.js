@@ -37,7 +37,7 @@ async function viewReminders(me) {
       <td class="hide-m num">${r.remind_days ?? 60} يوم</td><td>${r.s.tag}</td><td class="acts">${m ? '<button class="btn ghost sm" data-edit>تعديل</button><button class="btn ghost sm" data-del>حذف</button>' : ""}</td></tr>`).join("")}
     </tbody></table></div>`}</section>
     ${await contractsPanel()}
-    <p class="muted" style="font-size:13px;margin-top:12px">تظهر هذه التذكيرات في الصفحة الرئيسية لكل من يملك صلاحية إدارة الأملاك، قبل موعد الانتهاء بالمدة المحددة.</p>`;
+    <p class="muted" style="font-size:14.5px;margin-top:12px">تظهر هذه التذكيرات في الصفحة الرئيسية لكل من يملك صلاحية إدارة الأملاك، قبل موعد الانتهاء بالمدة المحددة.</p>`;
   const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
   $("#add")?.addEventListener("click", () => editDialog(null, reload));
   $$("[data-edit]", view).forEach((b) => b.addEventListener("click", () => editDialog(rows.find((r) => r.id === b.closest("tr").dataset.id), reload)));
@@ -83,7 +83,7 @@ async function contractsPanel() {
     ${leases.map((l) => `<tr><td><b style="font-weight:600">عقد إيجار: ${esc(l.unit_label)}</b><br><small class="muted">المستأجر ${esc(l.tenant?.full_name || "")} · المالك ${esc(l.owner?.full_name || "")}</small></td><td>${esc(l.tenant?.full_name || "")}</td><td class="hide-m ltr num">${esc(l.ejar_no || "")}</td><td>${leaseState(l, today)} <small class="muted num">${fmtDate(l.end_date)}</small></td></tr>`).join("")}
     ${rows.map((o) => `<tr><td><b style="font-weight:600">${esc(o.title)}</b><br><small class="muted">${esc(o.label)}${o.note ? " · " + esc(o.note) : ""}</small></td><td>${esc(o.party)}</td><td class="hide-m ref ltr">${esc(o.ref)}</td><td>${o.tag}</td></tr>`).join("")}
     </tbody></table></div>`}
-    <p class="muted" style="font-size:12.5px;margin:10px 18px 14px">تنبيه الحصرية قبل ١٤ يوماً، والسرية والصيانة وإدارة الأملاك والتعاون قبل ٣٠ يوماً، وعقود الإيجار قبل ٦٠ يوماً. وللعقود المتجددة تلقائياً يأتي التنبيه قبل آخر موعد لإشعار عدم التجديد.</p></section>`;
+    <p class="muted" style="font-size:14px;margin:10px 18px 14px">تنبيه الحصرية قبل ١٤ يوماً، والسرية والصيانة وإدارة الأملاك والتعاون قبل ٣٠ يوماً، وعقود الإيجار قبل ٦٠ يوماً. وللعقود المتجددة تلقائياً يأتي التنبيه قبل آخر موعد لإشعار عدم التجديد.</p></section>`;
 }
 
 export const reminderRoutes = { reminders: viewReminders };

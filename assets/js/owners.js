@@ -77,23 +77,23 @@ async function viewOwner(me, id) {
     </div>
 
     <div class="grid2 even">
-    <section class="panel"><header><h2>العقود مع هجف</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${contracts.length}</span></header>
+    <section class="panel"><header><h2>العقود مع هجف</h2><div class="sp"></div><span class="muted" style="font-size:14px">${contracts.length}</span></header>
       ${tbl(["العقد", "الرقم", "الحالة", "الانتهاء", ""], contracts.map((r) => `<tr data-id="${r.id}"><td>${esc(tplById[r.data?.tpl]?.title || "")}</td><td class="ref ltr">${esc(r.ref_no)}</td>
         <td>${r.status === "void" ? '<span class="tag no">ملغى</span>' : r.signed_at ? '<span class="tag ok">موقّع</span>' : '<span class="tag cu">بانتظار التوقيع</span>'}</td><td>${expiryTag(expiryOf(r))}</td><td class="acts">${docBtn(r)}</td></tr>`),
         'لا توجد عقود مرتبطة. اربط العقد بالمالك من خانة "ملف المالك" عند إنشائه.')}
     </section>
-    <section class="panel"><header><h2>عقود الإيجار</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${leases.length}</span></header>
+    <section class="panel"><header><h2>عقود الإيجار</h2><div class="sp"></div><span class="muted" style="font-size:14px">${leases.length}</span></header>
       ${tbl(["الوحدة", "المستأجر", "النهاية", "المحصّل", "الحالة"], leases.map((l) => `<tr><td>${esc(l.unit_label)}</td><td>${esc(l.tenant?.full_name || "")}</td><td class="num">${fmtDate(l.end_date)}</td>
         <td class="num">${sar(l.inst.reduce((s, i) => s + settledAmt(i), 0))} / ${sar(l.inst.reduce((s, i) => s + Number(i.amount), 0))}</td><td>${leaseState(l, today)}</td></tr>`), "لا توجد عقود إيجار")}
     </section>
-    <section class="panel"><header><h2>سندات القبض</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${receipts.length}</span></header>
+    <section class="panel"><header><h2>سندات القبض</h2><div class="sp"></div><span class="muted" style="font-size:14px">${receipts.length}</span></header>
       ${tbl(["الرقم", "التاريخ", "من", "المبلغ", ""], receipts.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td class="ref ltr">${esc(r.ref_no)}</td><td class="num">${fmtDate(r.issue_date)}</td><td>${esc(r.party_name)}</td><td class="num">${sar(r.amount)}</td><td class="acts">${docBtn(r)}</td></tr>`), "لا توجد سندات قبض مرتبطة بوحدات المالك")}
     </section>
     <section class="panel"><header><h2>سندات الصرف والمصروفات</h2><div class="sp"></div></header>
       ${tbl(["البيان", "التاريخ", "المبلغ", ""], [
-        ...payments.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td>${esc(r.data?.purpose_type || "سند صرف")} <a class="ref ltr" style="font-size:12px" href="#payments~${encodeURIComponent(r.ref_no)}">${esc(r.ref_no)}</a></td><td class="num">${fmtDate(r.issue_date)}</td><td class="num">${sar(r.amount)}</td><td class="acts">${docBtn(r)}</td></tr>`),
+        ...payments.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td>${esc(r.data?.purpose_type || "سند صرف")} <a class="ref ltr" style="font-size:13.5px" href="#payments~${encodeURIComponent(r.ref_no)}">${esc(r.ref_no)}</a></td><td class="num">${fmtDate(r.issue_date)}</td><td class="num">${sar(r.amount)}</td><td class="acts">${docBtn(r)}</td></tr>`),
         ...expenses.map((x) => `<tr data-x="${x.id}"><td>مصروف: ${esc(x.description)}</td><td class="num">${fmtDate(x.spent_on)}</td><td class="num">${sar(x.amount)}</td><td class="acts">${M ? '<button class="btn ghost sm" data-delx>حذف</button>' : ""}</td></tr>`)], "لا توجد سندات صرف أو مصروفات")}
-      ${payments.length ? '<p class="muted" style="font-size:12.5px;margin:8px 16px 12px">سند الصرف يُلغى من صفحة <a href="#payments">سندات الصرف</a> (اضغط رقمه هناك ثم «إلغاء السند»). المصروف يُحذف من هنا ويروح لسلة المحذوفات.</p>' : ""}
+      ${payments.length ? '<p class="muted" style="font-size:14px;margin:8px 16px 12px">سند الصرف يُلغى من صفحة <a href="#payments">سندات الصرف</a> (اضغط رقمه هناك ثم «إلغاء السند»). المصروف يُحذف من هنا ويروح لسلة المحذوفات.</p>' : ""}
     </section></div>`;
 
   // روابط إنشاء عقد مرتبط بهذا المالك

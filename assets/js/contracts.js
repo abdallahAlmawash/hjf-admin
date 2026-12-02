@@ -109,7 +109,7 @@ async function viewArchive(me, arg) {
       <input class="in" id="q" type="search" placeholder="بحث بالاسم أو رقم العقد">
       <select class="in" id="ft"><option value="">كل الأنواع</option>${TEMPLATES.map((t) => `<option value="${t.id}">${t.title}</option>`).join("")}</select>
       <select class="in" id="fs"><option value="">كل الحالات</option><option value="unsigned">بانتظار التوقيع</option><option value="signed">موقّع ومؤرشف</option><option value="void">ملغى</option></select>
-      <div class="sp"></div><span class="muted" id="cnt" style="font-size:13.5px"></span>
+      <div class="sp"></div><span class="muted" id="cnt" style="font-size:15px"></span>
     </div>
     <section class="panel" id="list"></section>`;
   const draw = () => {
@@ -162,8 +162,8 @@ function esignDialog(me, row, reload) {
   const tpl = byId[row.data.tpl];
   modal(`<header><h3>توقيع إلكتروني: ${esc(row.ref_no)}</h3></header>
     <form class="db" id="ef" novalidate>
-      <p class="muted" style="margin:0;font-size:13.5px">يوقّع ممثل هجف هنا، ثم يُرسل رابط خاص للطرف الثاني عبر واتساب فيطّلع على العقد كاملاً ويوقّع من جواله. بعد توقيعه تعتمد النسخة الموقّعة من الأرشيف.</p>
-      ${row.esign?.status === "pending" ? '<div class="alert warn" style="font-size:13px">يوجد رابط سابق لم يُوقَّع بعد، وسيُلغى عند إنشاء الرابط الجديد.</div>' : ""}
+      <p class="muted" style="margin:0;font-size:15px">يوقّع ممثل هجف هنا، ثم يُرسل رابط خاص للطرف الثاني عبر واتساب فيطّلع على العقد كاملاً ويوقّع من جواله. بعد توقيعه تعتمد النسخة الموقّعة من الأرشيف.</p>
+      ${row.esign?.status === "pending" ? '<div class="alert warn" style="font-size:14.5px">يوجد رابط سابق لم يُوقَّع بعد، وسيُلغى عند إنشاء الرابط الجديد.</div>' : ""}
       <div class="row c2"><label class="field"><span>ممثل هجف الموقّع</span><input class="in" name="signer" maxlength="80" value="${esc(row.data.hjf_rep_name || me.full_name)}"></label>
       <label class="field"><span>جوال ${esc(row.party_name)}</span><input class="in ltr" name="phone" value="${esc(partyPhone(row))}" placeholder="05XXXXXXXX" style="text-align:right"></label></div>
       <label class="field"><span>صلاحية الرابط</span><select class="in" name="days"><option value="3">٣ أيام</option><option value="7" selected>٧ أيام</option><option value="14">١٤ يوماً</option><option value="30">٣٠ يوماً</option></select></label>
@@ -195,14 +195,14 @@ function sendDialog(row, tpl, url, phone, days, reload) {
   const wa = `https://wa.me/${phone || ""}?text=${encodeURIComponent(msg)}`;
   modal(`<header><h3>الرابط جاهز</h3></header>
     <div class="db">
-      <div class="alert ok" style="font-size:13.5px">وقّعت هجف. أرسل الرابط الآن للطرف الثاني، ولن يظهر هذا الرابط مرة أخرى (يمكنك إنشاء رابط جديد لاحقاً).</div>
-      <input class="in ltr" id="lnk" readonly value="${esc(url)}" style="text-align:left;font-size:12.5px">
+      <div class="alert ok" style="font-size:15px">وقّعت هجف. أرسل الرابط الآن للطرف الثاني، ولن يظهر هذا الرابط مرة أخرى (يمكنك إنشاء رابط جديد لاحقاً).</div>
+      <input class="in ltr" id="lnk" readonly value="${esc(url)}" style="text-align:left;font-size:14px">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">إرسال عبر واتساب</a>
         <button class="btn sec" type="button" id="cp">نسخ الرابط</button>
         ${DEMO ? '<button class="btn ghost" type="button" id="try">تجربة التوقيع كطرف ثانٍ</button>' : ""}
       </div>
-      ${DEMO ? '<p class="muted" style="margin:0;font-size:12.5px">في النسخة التجريبية يعمل الرابط على هذا المتصفح فقط. بعد ربط قاعدة البيانات يعمل من أي جوال.</p>' : ""}
+      ${DEMO ? '<p class="muted" style="margin:0;font-size:14px">في النسخة التجريبية يعمل الرابط على هذا المتصفح فقط. بعد ربط قاعدة البيانات يعمل من أي جوال.</p>' : ""}
     </div>
     <footer><button class="btn sec" type="button" id="dn">تم</button></footer>`, (d) => {
     $("#cp", d).addEventListener("click", async () => { try { await navigator.clipboard.writeText(url); toast("نُسخ الرابط"); } catch { $("#lnk", d).select(); } });
@@ -247,7 +247,7 @@ async function act(me, b, row) {
     try { const url = await store.signedUrl(row); if (url) location.href = url; else toast(`الملف المؤرشف: ${row.signed_name}`); } catch (x) { toast(errText(x), true); }
   } else if (b.dataset.act === "upload") {
     modal(`<header><h3>أرشفة النسخة الموقّعة من ${esc(row.ref_no)}</h3></header>
-      <div class="db"><p class="muted" style="margin:0;font-size:13.5px">صوّر العقد بعد توقيع الطرفين وختمه، وارفعه هنا بصيغة PDF أو صورة. يُحفظ مع العقد ولا يمكن استبداله.</p>
+      <div class="db"><p class="muted" style="margin:0;font-size:15px">صوّر العقد بعد توقيع الطرفين وختمه، وارفعه هنا بصيغة PDF أو صورة. يُحفظ مع العقد ولا يمكن استبداله.</p>
         <input class="in" type="file" id="sf" accept="application/pdf,image/jpeg,image/png" style="padding:8px;height:auto">
         <label class="field"><span>تاريخ التوقيع</span><input class="in ltr" type="date" id="sd" value="${riyadhToday()}" style="text-align:right"></label>
         <div class="alert err" id="se" hidden></div></div>
@@ -307,7 +307,7 @@ async function viewComposer(me, tpl, draftId) {
       <fieldset><legend>تاريخ ${tpl.kind === "form" ? "المحضر" : "العقد"}</legend><label class="field"><span>التاريخ</span><input class="in ltr" type="date" name="__date" value="${saved.__date || riyadhToday()}" style="text-align:right"></label>
         ${owners.length ? `<label class="field"><span>ملف المالك <em>(اختياري، يربط العقد بملفه وتقاريره)</em></span><select class="in" name="owner_ref"><option value="">بدون ربط</option>${owners.map((x) => `<option value="${x.id}"${x.id === preRef ? " selected" : ""}>${esc(x.full_name)}</option>`).join("")}</select></label>` : ""}</fieldset>
       ${tpl.groups.map((g, i) => `<details class="grp"${i < 2 ? " open" : ""}><summary>${g.title}</summary><fieldset>${g.fields.map((f) => fieldHtml(f, v)).join("")}</fieldset></details>`).join("")}
-      ${tpl.note ? `<div class="alert warn" style="margin:14px 18px 0;font-size:13px">${esc(tpl.note)}</div>` : ""}
+      ${tpl.note ? `<div class="alert warn" style="margin:14px 18px 0;font-size:14.5px">${esc(tpl.note)}</div>` : ""}
       <div class="alert err" id="ce" hidden style="margin:14px 18px 0"></div>
       <div class="foot"><label class="chk" style="width:100%"><input type="checkbox" id="cstamp" checked> مختوم بختم الشركة عند الإصدار</label><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="csave">حفظ كمسودة</button><button class="btn sec" type="button" id="cdraft">${icon("dl")}تنزيل مسودة PDF</button><button class="btn ghost" type="button" id="clr">تفريغ الحقول</button></div>
     </form></section>

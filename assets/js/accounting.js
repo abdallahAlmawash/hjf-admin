@@ -131,7 +131,7 @@ async function viewLedger(me) {
       <button class="btn sec" type="button" id="pdf">${icon("dl")}كشف حساب PDF</button>
     </div>
     <section class="panel" id="list"></section>
-    <p class="muted" style="font-size:12.5px;margin-top:12px">سندات القبض والصرف تدخل الدفتر تلقائياً، والقيود اليدوية لما لا يصدر له سند (رسوم حكومية، اشتراكات، صدقة، إيداع شريك...). الأمانات (إيجارات الملاك والتأمينات) تظهر في الرصيد لكنها لا تُحسب دخلاً للشركة، إلا أتعاب الإدارة المقتطعة منها فتُحسب إيراداً تلقائياً حسب نسبة كل مالك. لتغيير تصنيف أي نوع افتح "الزكاة والضريبة والصدقة".</p>`;
+    <p class="muted" style="font-size:14px;margin-top:12px">سندات القبض والصرف تدخل الدفتر تلقائياً، والقيود اليدوية لما لا يصدر له سند (رسوم حكومية، اشتراكات، صدقة، إيداع شريك...). الأمانات (إيجارات الملاك والتأمينات) تظهر في الرصيد لكنها لا تُحسب دخلاً للشركة، إلا أتعاب الإدارة المقتطعة منها فتُحسب إيراداً تلقائياً حسب نسبة كل مالك. لتغيير تصنيف أي نوع افتح "الزكاة والضريبة والصدقة".</p>`;
   const draw = () => {
     const from = $("#from").value || "0000", to = $("#to").value || "9999", fd = $("#fd").value, fc = $("#fc").value, q = $("#q").value.trim();
     const s = summarize(rows, from, to);
@@ -145,11 +145,11 @@ async function viewLedger(me) {
     const f = inP.filter((r) => (!fd || r.dir === fd) && (!fc || r.cls === fc) && (!q || [r.desc, r.notes, r.party, r.ref, r.cat].join(" ").includes(q))).reverse();
     $("#list").innerHTML = !f.length ? '<div class="empty"><b>لا توجد حركة في هذه الفترة</b>كل سند قبض أو صرف يظهر هنا تلقائياً، وتقدر تضيف قيداً يدوياً.</div>' :
       `<div class="scroll"><table class="t"><thead><tr><th>التاريخ</th><th>المرجع</th><th>البيان</th><th class="hide-m">النوع</th><th class="amt">وارد</th><th class="amt">صادر</th><th class="amt hide-m">الرصيد</th><th>ملاحظات</th><th></th></tr></thead><tbody>
-      ${f.map((r) => `<tr data-k="${esc(r.key)}" class="${r.void ? "void" : ""}"><td class="num" style="white-space:nowrap">${fmtDate(r.date)}</td><td class="ref ltr" style="font-size:12.5px">${esc(r.ref)}</td>
+      ${f.map((r) => `<tr data-k="${esc(r.key)}" class="${r.void ? "void" : ""}"><td class="num" style="white-space:nowrap">${fmtDate(r.date)}</td><td class="ref ltr" style="font-size:14px">${esc(r.ref)}</td>
         <td><b style="font-weight:600">${esc(r.cat)}</b>${r.desc ? `<br><small class="muted">${esc(r.desc)}</small>` : ""}${r.party ? `<br><small class="muted">${esc(r.party)}</small>` : ""}${r.void ? `<br><span class="tag no">${r.src === "voucher" ? "سند ملغى" : "قيد معكوس"}</span>` : ""}</td>
         <td class="hide-m"><span class="tag ${r.cls === "rev" ? "ok" : r.cls === "trust" ? "" : r.cls === "exp" ? "cu" : ""}">${CLASSES[r.cls]}</span>${r.fee && r.cls === "trust" ? `<br><small class="muted">منها أتعاب إدارة ${sar(r.fee)} (إيراد)</small>` : ""}${r.vat ? ' <small class="muted">فاتورة ضريبية</small>' : ""}</td>
         <td class="amt ltr">${r.dir === "in" ? sar(r.amount) : ""}</td><td class="amt ltr">${r.dir === "out" ? sar(r.amount) : ""}</td><td class="amt ltr hide-m${r.bal < 0 ? " neg" : ""}">${sar(r.bal)}</td>
-        <td style="max-width:240px;font-size:13px">${esc(r.notes)}</td>
+        <td style="max-width:240px;font-size:14.5px">${esc(r.notes)}</td>
         <td class="acts">${m && !r.void ? `<button class="btn ghost sm" data-note>${r.notes ? "تعديل" : "ملاحظة"}</button>${r.src === "manual" ? '<button class="btn ghost sm" data-rev>عكس</button><button class="btn ghost sm" data-del>حذف</button>' : ""}` : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     $$("[data-note]", view).forEach((b) => b.addEventListener("click", () => noteDialog(rows.find((r) => r.key === b.closest("tr").dataset.k), reload)));
@@ -209,7 +209,7 @@ function entryDialog(done, preset) {
 function noteDialog(r, done) {
   modal(`<header><h3>ملاحظة على ${esc(r.ref)}</h3></header>
     <form class="db" id="nf" novalidate>
-      <p class="muted" style="margin:0;font-size:13.5px">${esc(r.cat)} · ${sar(r.amount)} ر.س · ${fmtDate(r.date)}</p>
+      <p class="muted" style="margin:0;font-size:15px">${esc(r.cat)} · ${sar(r.amount)} ر.س · ${fmtDate(r.date)}</p>
       <label class="field"><span>السبب أو الملاحظة</span><textarea class="in" name="note" rows="4" maxlength="1000">${esc(r.notes)}</textarea></label>
       ${r.dir === "out" && r.src === "voucher" ? `<label class="chk"><input type="checkbox" name="vat"${r.vat ? " checked" : ""}> عليه فاتورة ضريبية (ضريبة مدخلات)</label>` : ""}
       <div class="alert err" id="ne" hidden></div>
@@ -307,7 +307,7 @@ async function viewTax(me) {
   const inp = (k, l, ph = "") => `<label class="field">${lab(k, l)}<input class="in ltr" name="${k}" value="${esc(z[k] ?? "")}" inputmode="decimal" placeholder="${ph}" style="text-align:right"${dis}></label>`;
   const cats = [...new Set([...PURPOSES, ...PAY_PURPOSES, ...IN_CATS, ...OUT_CATS])];
   view.innerHTML = `${tabs("fin-tax")}
-    <div class="alert warn" style="margin-bottom:18px;font-size:13.5px">كل الأرقام هنا <b>تقديرية</b> للتخطيط الداخلي، وتُحسب من الدفتر. الإقرار الرسمي يُقدَّم في منصة هيئة الزكاة والضريبة والجمارك، ويُراجع مع محاسب قانوني. اضغط <b>؟</b> بجانب أي خانة لشرحها.</div>
+    <div class="alert warn" style="margin-bottom:18px;font-size:15px">كل الأرقام هنا <b>تقديرية</b> للتخطيط الداخلي، وتُحسب من الدفتر. الإقرار الرسمي يُقدَّم في منصة هيئة الزكاة والضريبة والجمارك، ويُراجع مع محاسب قانوني. اضغط <b>؟</b> بجانب أي خانة لشرحها.</div>
     <div class="tools">
       <label class="field sm"><span>من</span><input class="in ltr" type="date" id="from" value="${y}-01-01" style="text-align:right"></label>
       <label class="field sm"><span>إلى</span><input class="in ltr" type="date" id="to" value="${y}-12-31" style="text-align:right"></label>
@@ -330,19 +330,19 @@ async function viewTax(me) {
         </form>
         <div id="vat"></div>
       </div></section>
-      <section class="panel"><header><h2>الزكاة وضريبة الدخل <small class="muted" style="font-weight:400">طريقة هيئة الزكاة</small></h2><div class="sp"></div><span class="muted" style="font-size:12.5px">أرصدة نهاية السنة</span></header><form id="zf" class="db" style="padding:16px 20px">
-        <p class="muted" style="margin:0;font-size:12.5px">يُضاف إلى الوعاء:</p>
+      <section class="panel"><header><h2>الزكاة وضريبة الدخل <small class="muted" style="font-weight:400">طريقة هيئة الزكاة</small></h2><div class="sp"></div><span class="muted" style="font-size:14px">أرصدة نهاية السنة</span></header><form id="zf" class="db" style="padding:16px 20px">
+        <p class="muted" style="margin:0;font-size:14px">يُضاف إلى الوعاء:</p>
         <div class="row c2">${inp("capital", "رأس المال")}${inp("retained", "أرباح مبقاة أو مرحّلة")}</div>
         <div class="row c2">${inp("reserves", "الاحتياطيات")}${inp("provisions", "المخصصات (مثل نهاية الخدمة)")}</div>
         <div class="row c2">${inp("long_loans", "قروض وتمويل طويل الأجل")}${inp("owner_current", "جاري الشريك الدائن")}</div>
-        <p class="muted" style="margin:0;font-size:12.5px">ويُخصم منه:</p>
+        <p class="muted" style="margin:0;font-size:14px">ويُخصم منه:</p>
         <div class="row c3">${inp("fixed_assets", "صافي الأصول الثابتة")}${inp("investments", "استثمارات في منشآت")}${inp("losses", "خسائر مرحّلة")}</div>
         <div class="row c2"><label class="field">${lab("calendar", "السنة المالية")}<select class="in" name="calendar"${dis}>${["ميلادية", "هجرية"].map((x) => `<option${z.calendar === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
         <label class="field">${lab("foreign_pct", "نسبة ملكية الشريك غير السعودي وغير الخليجي ٪")}<input class="in ltr" name="foreign_pct" value="${esc(set.foreign_pct)}" inputmode="decimal" style="text-align:right"${dis}></label></div>
         <div id="zk"></div>
       </form></section>
       <section class="panel"><header><h2>تحقق شرعي <small class="muted" style="font-weight:400">صافي الأموال الزكوية</small></h2></header><form id="zs" class="db" style="padding:16px 20px">
-        <p class="muted" style="margin:0;font-size:13px">طريقة الفقهاء المباشرة للمقارنة: تُزكّى الأموال النامية فقط. إذا اختلف الرقمان كثيراً فراجعوا الخانات مع المحاسب، والمعتمد نظاماً هو مبلغ الهيئة.</p>
+        <p class="muted" style="margin:0;font-size:14.5px">طريقة الفقهاء المباشرة للمقارنة: تُزكّى الأموال النامية فقط. إذا اختلف الرقمان كثيراً فراجعوا الخانات مع المحاسب، والمعتمد نظاماً هو مبلغ الهيئة.</p>
         <div class="row c2">${inp("cash", "النقد في البنك والصندوق (بدون أمانات الملاك)")}${inp("gold", "ذهب وفضة مملوكة للشركة (قيمة سوقية)")}</div>
         <div class="row c2">${inp("goods", "عروض تجارة: أراضٍ أو عقارات للبيع (قيمة سوقية)")}${inp("receivables", "ديون مرجوّة للشركة")}</div>
         <div class="row c2">${inp("debts", "ديون حالّة على الشركة (تُخصم)")}<div></div></div>
@@ -357,11 +357,11 @@ async function viewTax(me) {
             <li><b>الديون:</b> الدين المرجوّ على شخص قادر يُزكّى، والميؤوس منه لا يُزكّى حتى يُقبض.</li>
             <li><b>الصدقة</b> تطوّع لا تُغني عن الزكاة الواجبة، وتُحسب منفصلة.</li>
           </ul>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">المرجع: اللائحة التنفيذية لجباية الزكاة الصادرة من هيئة الزكاة والضريبة والجمارك، وما عليه جمهور الفقهاء. للحالات الخاصة اسألوا محاسباً قانونياً أو جهة إفتاء.</p>
+          <p class="muted" style="font-size:13.5px;margin:6px 0 0">المرجع: اللائحة التنفيذية لجباية الزكاة الصادرة من هيئة الزكاة والضريبة والجمارك، وما عليه جمهور الفقهاء. للحالات الخاصة اسألوا محاسباً قانونياً أو جهة إفتاء.</p>
         </details>
       </form></section>
       <section class="panel" style="grid-column:1/-1"><header><h2>تصنيف الأنواع</h2></header><div class="db" style="padding:16px 20px">
-        <p class="muted" style="margin:0;font-size:13px">يحدد هل يُحسب المبلغ دخلاً للشركة، أو مصروفاً، أو أمانة تُحوَّل للمالك، فيتغير الربح والزكاة والصدقة تبعاً له. دفعات الإيجار أمانة للمالك، ويُحسب منها تلقائياً نصيب الشركة من أتعاب الإدارة كإيراد.</p>
+        <p class="muted" style="margin:0;font-size:14.5px">يحدد هل يُحسب المبلغ دخلاً للشركة، أو مصروفاً، أو أمانة تُحوَّل للمالك، فيتغير الربح والزكاة والصدقة تبعاً له. دفعات الإيجار أمانة للمالك، ويُحسب منها تلقائياً نصيب الشركة من أتعاب الإدارة كإيراد.</p>
         <div class="scroll" style="max-height:420px"><table class="t"><tbody>${cats.map((c) => `<tr><td>${esc(c)}</td><td><select class="in" data-cat="${esc(c)}"${dis}>${Object.entries(CLASSES).map(([k, l]) => `<option value="${k}"${(set.classes[c] || DEF_CLASS[c] || "exp") === k ? " selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>
       </div></section>
     </div>`;
@@ -383,16 +383,16 @@ async function viewTax(me) {
       <tr><td>الصدقة المستحقة (${num(set.sadaqa_pct)}٪)</td><td class="amt ltr"><b>${sar(x.sadaqaDue)}</b></td></tr>
       <tr><td>المدفوع في الفترة</td><td class="amt ltr">${sar(s.sadaqaPaid)}</td></tr>
       <tr><td><b>${x.sadaqaDue - s.sadaqaPaid > 0 ? "المتبقي" : "مدفوع زيادة"}</b></td><td class="amt ltr ${x.sadaqaDue - s.sadaqaPaid > 0 ? "neg" : ""}"><b>${sar(Math.abs(x.sadaqaDue - s.sadaqaPaid))}</b></td></tr></tbody></table>`;
-    $("#vat").innerHTML = set.vat_registered !== "نعم" ? `<p class="muted" style="margin:0;font-size:13px">غير مسجلة. التسجيل إلزامي إذا تجاوزت الإيرادات الخاضعة <b>٣٧٥,٠٠٠ ر.س</b> خلال ١٢ شهراً، واختياري من ١٨٧,٥٠٠ ر.س. إيراد الشركة آخر ١٢ شهراً: <b class="ltr">${sar(summarize(rows, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), today).rev)}</b> ر.س.</p>` :
+    $("#vat").innerHTML = set.vat_registered !== "نعم" ? `<p class="muted" style="margin:0;font-size:14.5px">غير مسجلة. التسجيل إلزامي إذا تجاوزت الإيرادات الخاضعة <b>٣٧٥,٠٠٠ ر.س</b> خلال ١٢ شهراً، واختياري من ١٨٧,٥٠٠ ر.س. إيراد الشركة آخر ١٢ شهراً: <b class="ltr">${sar(summarize(rows, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), today).rev)}</b> ر.س.</p>` :
       `<table class="t"><tbody><tr><td>ضريبة المخرجات (١٥٪ على العمولات والأتعاب)</td><td class="amt ltr">${sar(x.vatOut)}</td></tr>
        <tr><td>ضريبة المدخلات (مصروفات عليها فاتورة ضريبية)</td><td class="amt ltr">(${sar(x.vatInput)})</td></tr>
        <tr><td><b>الصافي المستحق للفترة</b></td><td class="amt ltr"><b>${sar(x.vatNet)}</b></td></tr></tbody></table>
-       <p class="muted" style="margin:8px 0 0;font-size:12px">إيجارات المساكن معفاة، والإيجار التجاري خاضع، وبيع العقار عليه ضريبة التصرفات العقارية ٥٪ على المشتري. إيجارات الملاك أمانات ولا تدخل هنا.</p>`;
+       <p class="muted" style="margin:8px 0 0;font-size:13.5px">إيجارات المساكن معفاة، والإيجار التجاري خاضع، وبيع العقار عليه ضريبة التصرفات العقارية ٥٪ على المشتري. إيجارات الملاك أمانات ولا تدخل هنا.</p>`;
     $("#zk").innerHTML = `<table class="t"><tbody><tr><td>الوعاء الزكوي التقديري (لا يقل عن صافي الربح)</td><td class="amt ltr">${sar(x.zBase)}</td></tr>
       <tr><td>الزكاة (${x.rate === 0.025 ? "٢٫٥٪ سنة هجرية" : "٢٫٥٧٧٧٪ سنة ميلادية"}${num(set.foreign_pct) ? "، على الحصة السعودية" : ""})</td><td class="amt ltr"><b>${sar(x.zakat)}</b></td></tr>
       <tr><td>ضريبة الدخل (٢٠٪ على حصة الشريك غير السعودي)</td><td class="amt ltr"><b>${sar(x.incomeTax)}</b></td></tr>
       <tr><td>المدفوع من زكاة وضرائب في الفترة</td><td class="amt ltr">${sar(s.zakatPaid)}</td></tr></tbody></table>`;
-    $("#zsh").innerHTML = `<p class="muted" style="margin:0 0 6px;font-size:12px">رصيد الدفتر في نهاية الفترة ${sar(s.closing)} ر.س، منه أمانات ملاك ${sar(s.trustBalance)} ر.س، فالنقد الخاص بالشركة تقريباً <b class="ltr">${sar(Math.max(0, s.closing - s.trustBalance))}</b> ر.س.</p>
+    $("#zsh").innerHTML = `<p class="muted" style="margin:0 0 6px;font-size:13.5px">رصيد الدفتر في نهاية الفترة ${sar(s.closing)} ر.س، منه أمانات ملاك ${sar(s.trustBalance)} ر.س، فالنقد الخاص بالشركة تقريباً <b class="ltr">${sar(Math.max(0, s.closing - s.trustBalance))}</b> ر.س.</p>
       <table class="t"><tbody><tr><td>صافي الأموال الزكوية</td><td class="amt ltr">${sar(x.sBase)}</td></tr>
       <tr><td>الزكاة بهذه الطريقة</td><td class="amt ltr"><b>${sar(x.zakatSharia)}</b></td></tr></tbody></table>`;
   };
