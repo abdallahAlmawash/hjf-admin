@@ -27,7 +27,7 @@ export const COMPANY = {
 };
 
 export const ROLES = {
-  owner: "المالك",
+  owner: "المدير العام",
   admin: "مدير",
   accountant: "المدير المالي",
   agent: "موظف مبيعات وتأجير",

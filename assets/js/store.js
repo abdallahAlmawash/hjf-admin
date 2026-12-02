@@ -181,7 +181,7 @@ function demoStore() {
     async createStaff({ phone: raw, full_name, job_title, role, password }) {
       const actor = need("staff.manage");
       const phone = normalizePhone(raw); if (!phone) throw new AppError("bad", "رقم الجوال غير صحيح");
-      if (["owner", "admin"].includes(role) && actor.role !== "owner") throw new AppError("forbidden", "فقط المالك يضيف مديرين");
+      if (["owner", "admin"].includes(role) && actor.role !== "owner") throw new AppError("forbidden", "فقط المدير العام يضيف مديرين");
       const p = passwordProblem(password); if (p) throw new AppError("bad", p);
       const db = load();
       if (db.staff.some((x) => x.phone === phone)) throw new AppError("bad", "هذا الرقم مسجل مسبقاً");
