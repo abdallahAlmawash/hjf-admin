@@ -14,6 +14,7 @@ import { accountingRoutes } from "./accounting.js";
 import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./trash.js";
 import { glRoutes } from "./ledger-private.js";
 import { viewHome as homeView } from "./home.js";
+import { fileRoutes } from "./files.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -42,6 +43,7 @@ const NAV = [
   { href: "#receipts", label: "سندات القبض", ic: "rcv", perm: ["receipts.create", "receipts.view_all"] },
   { href: "#payments", label: "سندات الصرف", ic: "pay", perm: ["payments.create", "receipts.view_all"] },
   { href: "#contracts", label: "العقود والنماذج", ic: "ctr", perm: ["contracts.create", "receipts.view_all"] },
+  { href: "#drafts", label: "المسودات", ic: "inv", perm: ["receipts.create", "payments.create", "contracts.create", "receipts.view_all"] },
   { grp: "الحسابات" },
   { href: "#finance", label: "الدخل والمصروفات", ic: "stm", perm: ["finance.view"] },
   { href: "#fin-ledger", label: "الدفتر وكشف الحساب", ic: "rcv", perm: ["finance.view"] },
@@ -51,6 +53,7 @@ const NAV = [
   { grp: "الإدارة" },
   { href: "#reminders", label: "التذكيرات المهمة", ic: "bell", perm: ["pm.view"] },
   { href: "#staff", label: "الموظفون والصلاحيات", ic: "staff", perm: ["staff.manage"] },
+  { href: "#staff-files", label: "ملفات الموظفين", ic: "acc", perm: ["staff.files"] },
   { href: "#activity", label: "سجل النشاط والأداء", ic: "stm", perm: ["audit.view"] },
   { href: "#trash", label: "سلة المحذوفات", ic: "trash", perm: ["docs.restore"] },
   { href: "#account", label: "حسابي", ic: "acc" },
@@ -59,15 +62,15 @@ function drawNav(path) {
   $("#nav").innerHTML = NAV.filter((n) => !n.perm || n.perm.some((p) => can(me, p))).map((n) =>
     n.grp ? `<div class="grp">${n.grp}</div>` :
     n.soon ? `<a class="off" aria-disabled="true">${icon(n.ic)}${n.label}<span class="soon">قريباً</span></a>` :
-    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
+    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path === "staff-file" && n.href === "#staff-files") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
 }
 
 const routes = {
   home: viewHome,
   receipts: (m, a) => viewReceipts(m, "receipt", a),
   payments: (m, a) => viewReceipts(m, "payment", a),
-  "receipt-new": (m) => viewNewReceipt(m, "receipt"),
-  "payment-new": (m) => viewNewReceipt(m, "payment"),
+  "receipt-new": (m, a) => viewNewReceipt(m, "receipt", a),
+  "payment-new": (m, a) => viewNewReceipt(m, "payment", a),
   staff: viewStaff,
   account: viewAccount,
   ...pmRoutes,
@@ -79,6 +82,7 @@ const routes = {
   ...accountingRoutes,
   ...trashRoutes,
   ...glRoutes,
+  ...fileRoutes,
 };
 async function route() {
   // المسار قد يحمل معاملاً بعد ~ مثل #owner~<id>
@@ -170,7 +174,7 @@ async function viewReceipts(_m, type = "receipt", arg) {
 /* ------------------------------------------------------------------ */
 /* سند قبض جديد                                                         */
 /* ------------------------------------------------------------------ */
-async function viewNewReceipt(_m, type = "receipt") {
+async function viewNewReceipt(_m, type = "receipt", draftId) {
   const V = VOUCHER[type];
   if (!can(me, V.perm)) return (location.hash = V.list);
   setHead(`${V.title} جديد`, V.plural);
@@ -211,7 +215,7 @@ async function viewNewReceipt(_m, type = "receipt") {
           <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" maxlength="140"></label>
         </fieldset>
         <div class="alert err" id="fe" hidden style="margin:0 18px 14px"></div>
-        <div class="foot"><button class="btn" type="submit" id="issue">إصدار السند</button><button class="btn sec" type="button" id="draftdl">${icon("dl")}تنزيل مسودة PDF</button><a class="btn ghost" href="${V.list}">إلغاء</a></div>
+        <div class="foot"><button class="btn" type="submit" id="issue">إصدار السند</button><button class="btn sec" type="button" id="dsave">حفظ كمسودة</button><button class="btn sec" type="button" id="draftdl">${icon("dl")}تنزيل مسودة PDF</button><a class="btn ghost" href="${V.list}">إلغاء</a></div>
       </form>
     </section>
     <div class="preview-wrap">
@@ -226,7 +230,17 @@ async function viewNewReceipt(_m, type = "receipt") {
   const PK = type === "payment" ? PAY_PREFILL_KEY : PREFILL_KEY;
   try { prefill = JSON.parse(sessionStorage.getItem(PK) || "null"); } catch {}
   sessionStorage.removeItem(PK);
-  if (prefill) {
+  // متابعة مسودة محفوظة
+  let draft = draftId ? await store.drafts.get(draftId).catch(() => null) : null;
+  if (draftId && !draft) toast("المسودة غير موجودة أو صدر منها سند", true);
+  if (draft) {
+    const g = draft.data || {};
+    for (const k of ["issue_date", "party_name", "amount"]) if (g[k] != null) f[k].value = g[k];
+    for (const [k, val] of Object.entries(g.data || {})) if (f[k] && val != null) { if (f[k] instanceof RadioNodeList) f[k].value = val; else f[k].value = val; }
+    prefill = g._prefill || prefill;
+    setHead(`متابعة مسودة ${V.title}`, "المسودات");
+  }
+  if (prefill && !draft) {
     for (const k of ["party_name", "party_id", "party_phone", "amount", "purpose", "property"]) if (prefill[k] != null) f[k].value = prefill[k];
     f.purpose_type.value = prefill.purpose_type;
     setHead(type === "payment" ? "صرف عمولة" : "استلام دفعة إيجار", type === "payment" ? "العمولات" : "إدارة الأملاك");
@@ -259,6 +273,7 @@ async function viewNewReceipt(_m, type = "receipt") {
   f.addEventListener("input", draw);
   addEventListener("resize", fit);
   draw();
+  if (draft && sessionStorage.getItem("hjf_draft_pdf") === draft.id) { sessionStorage.removeItem("hjf_draft_pdf"); setTimeout(() => $("#draftdl").click(), 50); }
   // مسودة قبل الإصدار: لا تُحفظ ولا تأخذ رقماً، وعليها علامة المسودة بالأحمر
   $("#draftdl").addEventListener("click", async (e) => {
     const B = e.currentTarget, d = read();
@@ -266,6 +281,17 @@ async function viewNewReceipt(_m, type = "receipt") {
     busy(B, true, "جارٍ الإعداد");
     try { downloadBlob(await renderToPdf(renderReceipt({ ...d, ref_no: "", created_by_name: me.full_name }, { draft: true }), { ref: "DRAFT", title: `مسودة ${V.title}` }), `مسودة ${V.title} - ${d.party_name}.pdf`); }
     catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+  });
+
+  // حفظ كمسودة: تبقى في "المسودات" بلا رقم ولا ختم، وتُكمَل لاحقاً من أي جهاز
+  $("#dsave").addEventListener("click", async (e) => {
+    const B = e.currentTarget, d = read();
+    busy(B, true, "جارٍ الحفظ");
+    try {
+      draft = await store.drafts.save({ id: draft?.id, kind: type, title: `${d.party_name || "بدون اسم"}${d.amount ? ` · ${sar(d.amount)} ر.س` : ""}`, data: { ...d, amount: d.amount ?? "", _prefill: prefill || undefined } });
+      history.replaceState(null, "", `#${type}-new~${draft.id}`);
+      toast("حُفظت المسودة. تجدها في صفحة المسودات");
+    } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
 
   f.addEventListener("submit", (e) => {
@@ -302,6 +328,7 @@ async function viewNewReceipt(_m, type = "receipt") {
           const blob = stamp ? official : await renderToPdf(renderReceipt(row, { stamp: false }), { ref: row.ref_no, title: row.ref_no });
           await linkPaidDeal(prefill, row).catch((x) => toast("صدر السند، لكن تعذر ربطه بالصفقة: " + errText(x), true));
           await linkPaidInstallment(prefill, row).catch((x) => toast("صدر السند، لكن تعذر ربطه بالدفعة: " + errText(x), true));
+          if (draft) await store.drafts.markIssued(draft.id, row.ref_no).catch(() => {});
           downloadBlob(blob, `${row.ref_no}.pdf`);
           issuedDialog(row, blob, { stamp });
         } catch (x) {
@@ -341,7 +368,7 @@ async function viewStaff() {
     ${rows.map((r) => {
       const self = r.id === me.id, locked = self || (r.role === "owner" && me.role !== "owner");
       return `<tr data-id="${r.id}">
-        <td><b style="font-weight:600">${esc(r.full_name)}</b>${self ? ' <span class="tag cu">أنت</span>' : ""}</td>
+        <td>${can(me, "staff.files") ? `<a href="#staff-file~${r.id}" title="الملف الشخصي">` : ""}<b style="font-weight:600">${esc(r.full_name)}</b>${can(me, "staff.files") ? "</a>" : ""}${self ? ' <span class="tag cu">أنت</span>' : ""}</td>
         <td class="ltr num" style="text-align:right">${localPhone(r.phone)}</td>
         <td class="hide-m">${esc(r.job_title || "")}</td>
         <td>${locked ? ROLES[r.role] : `<select class="in" data-role style="height:34px;width:auto">${roleOpts(r.role)}</select>`}</td>

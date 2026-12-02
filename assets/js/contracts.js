@@ -118,7 +118,7 @@ async function viewArchive(me, arg) {
       && (!ft || r.data?.tpl === ft)
       && (!fs || (fs === "void" ? r.status === "void" : r.status !== "void" && (fs === "signed") === !!r.signed_at)));
     $("#cnt").textContent = `${f.length} مستند`;
-    $("#list").innerHTML = !f.length ? '<div class="empty"><b>لا توجد عقود في الأرشيف</b>اختر قالباً من الأعلى لإنشاء أول عقد.</div>' :
+    $("#list").innerHTML = !f.length ? '<div class="empty"><b>لا توجد عقود في الأرشيف</b>اختر نموذجاً من الأعلى لإنشاء أول عقد.</div>' :
       `<div class="scroll"><table class="t"><thead><tr><th>الرقم</th><th>النوع</th><th>الطرف</th><th>التاريخ</th><th class="hide-m">أصدره</th><th class="hide-m">الانتهاء</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${f.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td class="ref ltr">${esc(r.ref_no)}</td><td>${esc(byId[r.data?.tpl]?.title || "")}</td><td>${esc(r.party_name)}</td>
         <td class="num">${fmtDate(r.issue_date)}</td><td class="hide-m">${esc(r.created_by_name)}</td>
@@ -287,11 +287,14 @@ function fieldHtml(f, v) {
   return `<${tag} class="field${f.small ? " sm" : ""}${f.type === "multi" || f.wide ? " wide" : ""}" data-k="${f.k}"><span>${esc(f.label)}${f.req ? " <em>*</em>" : ""}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ""}</${tag}>`;
 }
 
-async function viewComposer(me, tpl) {
+async function viewComposer(me, tpl, draftId) {
   if (!can(me, "contracts.create")) return (location.hash = "#contracts");
   setHead(`${tpl.title} جديد`, "العقود والنماذج");
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(draftKey(tpl.id)) || "{}"); } catch {}
+  let draft = draftId ? await store.drafts.get(draftId).catch(() => null) : null;
+  if (draftId && !draft) toast("المسودة غير موجودة أو صدر منها مستند", true);
+  if (draft) { saved = draft.data || {}; setHead(`متابعة مسودة ${tpl.title}`, "المسودات"); }
+  else try { saved = JSON.parse(localStorage.getItem(draftKey(tpl.id)) || "{}"); } catch {}
   const v = {};
   tpl.groups.forEach((g) => g.fields.forEach((f) => (v[f.k] = saved[f.k] ?? f.def ?? "")));
   // ربط العقد بملف مالك (يظهر في ملفه وتقاريره)
@@ -306,7 +309,7 @@ async function viewComposer(me, tpl) {
       ${tpl.groups.map((g, i) => `<details class="grp"${i < 2 ? " open" : ""}><summary>${g.title}</summary><fieldset>${g.fields.map((f) => fieldHtml(f, v)).join("")}</fieldset></details>`).join("")}
       ${tpl.note ? `<div class="alert warn" style="margin:14px 18px 0;font-size:13px">${esc(tpl.note)}</div>` : ""}
       <div class="alert err" id="ce" hidden style="margin:14px 18px 0"></div>
-      <div class="foot"><label class="chk" style="width:100%"><input type="checkbox" id="cstamp" checked> مختوم بختم الشركة عند الإصدار</label><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="cdraft">${icon("dl")}تنزيل مسودة PDF</button><button class="btn ghost" type="button" id="clr">تفريغ الحقول</button></div>
+      <div class="foot"><label class="chk" style="width:100%"><input type="checkbox" id="cstamp" checked> مختوم بختم الشركة عند الإصدار</label><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="csave">حفظ كمسودة</button><button class="btn sec" type="button" id="cdraft">${icon("dl")}تنزيل مسودة PDF</button><button class="btn ghost" type="button" id="clr">تفريغ الحقول</button></div>
     </form></section>
     <div class="preview-wrap"><div class="lbl"><span>معاينة مباشرة · <b id="pc"></b></span><span>الحقول الفارغة تظهر نقاطاً للتعبئة اليدوية</span></div><div class="paper pages" id="paper"></div></div>
   </div>`;
@@ -326,7 +329,7 @@ async function viewComposer(me, tpl) {
   let seq = 0, timer;
   const draw = async () => {
     const my = ++seq; const o = read();
-    localStorage.setItem(draftKey(tpl.id), JSON.stringify(o));
+    if (!draft) localStorage.setItem(draftKey(tpl.id), JSON.stringify(o));
     toggle();
     const pages = await renderContract(tpl, doc(o), { draft: "preview" });
     if (my !== seq) return;
@@ -352,7 +355,19 @@ async function viewComposer(me, tpl) {
       downloadBlob(blob, `مسودة ${tpl.title}${d.party_name ? " - " + d.party_name : ""}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
+  // حفظ كمسودة في النظام: بلا رقم ولا ختم، وتُكمَل لاحقاً من صفحة المسودات
+  $("#csave").addEventListener("click", async (e) => {
+    const B = e.currentTarget, o = read(), d = doc(o);
+    busy(B, true, "جارٍ الحفظ");
+    try {
+      draft = await store.drafts.save({ id: draft?.id, kind: "contract", tpl: tpl.id, title: `${tpl.title}${d.party_name ? " · " + d.party_name : ""}`, data: o });
+      localStorage.removeItem(draftKey(tpl.id));
+      history.replaceState(null, "", `#contract-${tpl.id}~${draft.id}`);
+      toast("حُفظت المسودة. تجدها في صفحة المسودات");
+    } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+  });
   await draw();
+  if (draft && sessionStorage.getItem("hjf_draft_pdf") === draft.id) { sessionStorage.removeItem("hjf_draft_pdf"); $("#cdraft").click(); }
 
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -370,6 +385,7 @@ async function viewComposer(me, tpl) {
       const blob = stamp ? official : await pagesToPdf(await renderContract(tpl, row, { stamp: false }), { ref: row.ref_no, title: row.ref_no });
       downloadBlob(blob, `${row.ref_no}.pdf`);
       localStorage.removeItem(draftKey(tpl.id));
+      if (draft) await store.drafts.markIssued(draft.id, row.ref_no).catch(() => {});
       toast(`صدر ${row.ref_no}. اطبعه للتوقيع، ثم ارفع النسخة الموقّعة من الأرشيف.`);
       location.hash = "#contracts";
     } catch (x) { ce.textContent = errText(x); ce.hidden = false; busy(B, false); }
@@ -378,5 +394,5 @@ async function viewComposer(me, tpl) {
 
 export const contractRoutes = {
   contracts: viewArchive,
-  ...Object.fromEntries(TEMPLATES.map((t) => [`contract-${t.id}`, (me) => viewComposer(me, t)])),
+  ...Object.fromEntries(TEMPLATES.map((t) => [`contract-${t.id}`, (me, a) => viewComposer(me, t, a)])),
 };

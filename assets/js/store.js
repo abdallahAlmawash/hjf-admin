@@ -168,10 +168,11 @@ function demoStore() {
     glPost(db, { entry_date: e.entry_date, name: e.party, description: e.description || e.category, note: e.notes, ref: e.ref_no, debit: e.direction === "in" ? Number(e.amount) : 0,
       credit: e.direction === "out" ? Number(e.amount) : 0, category: e.category, src_ref: "ENT-" + e.id, voided: !!e.void_reason, void_reason: e.void_reason || null, extra: { account: e.account }, created_by: e.created_by });
   }
-  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private", pm_leases: "pm.manage" };
+  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private", pm_leases: "pm.manage", staff_files: "staff.files", drafts: "-" };
   async function demoDelete(table, id, code, reason) {
     const p = DEL_PERM[table]; if (!p) throw new AppError("bad", "هذا النوع لا يُحذف");
-    const u = need(p);
+    const u = p === "-" ? me() : need(p);
+    if (table === "drafts" && !(load().pm?.drafts || []).some((x) => x.id === id && (x.created_by === u.id || can(u, "docs.restore")))) throw new AppError("forbidden", "لا تملك الصلاحية");
     if (!code || (reason || "").trim().length < 3) throw new AppError("bad", "اختر سبب الحذف واكتب التفاصيل");
     const db = load(); const list = table === "gl_entries" ? (db.gl ||= []) : ((db.pm ||= {})[table] ||= []);
     const i = list.findIndex((x) => x.id === id); if (i < 0) throw new AppError("bad", "السجل غير موجود");
@@ -186,7 +187,7 @@ function demoStore() {
     }
     list.splice(i, 1);
     if (table === "fin_entries") glMark(db, "ENT-" + id, "حُذف القيد الأصلي ونُقل إلى المحذوفات");
-    (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: table, src_id: id, title: old.title || old.description || old.name || old.category || old.full_name || old.unit_label || "",
+    (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: table, src_id: id, title: old.title || old.label || old.description || old.name || old.category || old.full_name || old.unit_label || "",
       payload, reason_code: code, reason: reason.trim(), deleted_by: u.id, deleted_at: new Date().toISOString() });
     audit(db, "trash.delete", table === "gl_entries" ? "دفتر المدير المالي" : table, { code, reason }); save(db);
   }
@@ -378,6 +379,33 @@ function demoStore() {
         Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
       },
     },
+    /* المسودات */
+    drafts: {
+      async list() { const u = me(); const db = load(); const names = Object.fromEntries(db.staff.map((x) => [x.id, x.full_name]));
+        return ((db.pm || {}).drafts || []).filter((d) => !d.issued_ref && (d.created_by === u.id || can(u, "receipts.view_all"))).map((d) => ({ ...d, created_by_name: names[d.created_by] || "" })).sort((a, b) => b.updated_at.localeCompare(a.updated_at)); },
+      async get(id) { return (await this.list()).find((d) => d.id === id) || null; },
+      async save(d) {
+        const u = need(d.kind === "receipt" ? "receipts.create" : d.kind === "payment" ? "payments.create" : "contracts.create");
+        const db = load(); const L = ((db.pm ||= {}).drafts ||= []); const now = new Date().toISOString();
+        let r = d.id && L.find((x) => x.id === d.id);
+        if (r) { if (r.created_by !== u.id) throw new AppError("forbidden", "المسودة لموظف آخر"); Object.assign(r, { title: d.title, data: d.data, updated_at: now }); }
+        else L.push((r = { id: crypto.randomUUID(), kind: d.kind, tpl: d.tpl || null, title: d.title, data: d.data, created_by: u.id, created_at: now, updated_at: now }));
+        save(db); return r;
+      },
+      async markIssued(id, ref) { const db = load(); const r = (db.pm?.drafts || []).find((x) => x.id === id); if (r) { r.issued_ref = ref; save(db); } },
+    },
+    /* ملفات الموظفين: في وضع التجربة يبقى الملف في ذاكرة الصفحة فقط */
+    staffFiles: {
+      async list(staffId) { need("staff.files"); return ((load().pm || {}).staff_files || []).filter((x) => !staffId || x.staff_id === staffId); },
+      async upload(staffId, file, meta) {
+        const u = need("staff.files"); const db = load(); const id = crypto.randomUUID(), ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : "jpg";
+        (window.__staffFiles ||= {})[id] = URL.createObjectURL(file);
+        const r = { id, staff_id: staffId, ...meta, path: `staff/${staffId}/${id}.${ext}`, file_name: file.name, mime: file.type, size_bytes: file.size, uploaded_by: u.id, created_at: new Date().toISOString() };
+        ((db.pm ||= {}).staff_files ||= []).push(r); audit(db, "staff.file", meta.label); save(db); return r;
+      },
+      async update(id, patch) { need("staff.files"); const db = load(); const r = db.pm.staff_files.find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
+      async url(row) { need("staff.files"); return window.__staffFiles?.[row.id] || null; },
+    },
     /* ملف عقد الإيجار: في وضع التجربة يبقى في ذاكرة الصفحة فقط */
     leaseFile: {
       async upload(lease, file) {
@@ -563,6 +591,33 @@ function supaStore() {
       async update(table, id, patch) {
         if (table === "pm_installments") return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
         return check(await sb.from(table).update(patch).eq("id", id).select().single());
+      },
+    },
+    drafts: {
+      async list() {
+        const [rows, staff] = await Promise.all([all(() => sb.from("drafts").select("*").is("issued_ref", null).order("updated_at", { ascending: false })), this.__names()]);
+        return rows.map((d) => ({ ...d, created_by_name: staff[d.created_by] || "" }));
+      },
+      async __names() { const { data } = await sb.from("profiles").select("id, full_name"); return Object.fromEntries((data || []).map((x) => [x.id, x.full_name])); },
+      async get(id) { return check(await sb.from("drafts").select("*").eq("id", id).maybeSingle()); },
+      async save(d) {
+        if (d.id) return check(await sb.from("drafts").update({ title: d.title, data: d.data }).eq("id", d.id).select().single());
+        return check(await sb.from("drafts").insert({ kind: d.kind, tpl: d.tpl || null, title: d.title, data: d.data }).select().single());
+      },
+      async markIssued(id, ref) { await sb.from("drafts").update({ issued_ref: ref }).eq("id", id); },
+    },
+    staffFiles: {
+      async list(staffId) { return all(() => { let q = sb.from("staff_files").select("*").order("created_at", { ascending: false }); if (staffId) q = q.eq("staff_id", staffId); return q; }); },
+      async upload(staffId, file, meta) {
+        const id = crypto.randomUUID(), ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : "jpg", path = `staff/${staffId}/${id}.${ext}`;
+        check(await sb.storage.from("documents").upload(path, file, { contentType: file.type, upsert: false }));
+        return check(await sb.from("staff_files").insert({ id, staff_id: staffId, ...meta, path, file_name: String(file.name || "").slice(0, 160), mime: file.type, size_bytes: file.size }).select().single());
+      },
+      async update(id, patch) { return check(await sb.from("staff_files").update(patch).eq("id", id).select().single()); },
+      async url(row) {
+        const { data, error } = await sb.storage.from("documents").createSignedUrl(row.path, 120);
+        if (error) throw new AppError("bad", error.message);
+        return data.signedUrl;
       },
     },
     leaseFile: {

@@ -35,9 +35,9 @@ export const ROLES = {
 };
 
 export const PERMS = {
-  owner: ["staff.manage", "docs.restore", "ledger.view", "receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
-  admin: ["receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
-  accountant: ["ledger.private", "receipts.create", "receipts.view_all", "receipts.void", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
+  owner: ["staff.manage", "staff.files", "docs.restore", "ledger.view", "receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
+  admin: ["staff.files", "receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
+  accountant: ["ledger.private", "staff.files", "receipts.create", "receipts.view_all", "receipts.void", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
   agent: ["receipts.create", "pm.view", "contracts.create"],
   viewer: ["receipts.view_all", "pm.view"],
 };

@@ -7,6 +7,7 @@ import { hijri, greg, VOUCHER } from "./doc-receipt.js";
 import { loadAll, pmReminders, isOpen, remainOf, paidAmt, daysBetween, instStatus, usageTag, END_REMIND } from "./pm.js";
 import { orgReminders } from "./reminders.js";
 import { contractReminders, TEMPLATES } from "./contracts.js";
+import { draftKind, draftHref, EXPIRY_WARN } from "./files.js";
 
 const ok = (p) => p.catch((x) => { console.error(x); return null; });
 const sum = (a, f = (r) => Number(r.amount || 0)) => a.reduce((s, r) => s + f(r), 0);
@@ -23,7 +24,8 @@ export async function viewHome(me) {
   const seeCtr = can(me, "contracts.create") || can(me, "receipts.view_all");
   const seePm = can(me, "pm.view"), seeFin = can(me, "finance.view"), seeGl = can(me, "ledger.private") || can(me, "ledger.view"), seeBin = can(me, "docs.restore");
 
-  const [rc, py, ct, pm, org, fin, gl, bin, deals] = await Promise.all([
+  const seeDraft = can(me, "receipts.create") || can(me, "payments.create") || can(me, "contracts.create"), seeSF = can(me, "staff.files");
+  const [rc, py, ct, pm, org, fin, gl, bin, deals, drafts, sfiles, staff] = await Promise.all([
     seeDocs ? ok(store.listDocuments({ type: "receipt" })) : null,
     seePay ? ok(store.listDocuments({ type: "payment" })) : null,
     seeCtr ? ok(store.listDocuments({ type: "contract" })) : null,
@@ -33,6 +35,9 @@ export async function viewHome(me) {
     seeGl ? ok(store.gl.list()) : null,
     seeBin ? ok(store.listTrash()) : null,
     seeFin ? ok(store.pm.list("fin_deals")) : null,
+    seeDraft ? ok(store.drafts.list()) : null,
+    seeSF ? ok(store.staffFiles.list()) : null,
+    seeSF ? ok(store.listStaff()) : null,
   ]);
   const ctrRem = seeCtr ? (await ok(contractReminders())) || [] : [];
   const pmRem = pm ? (await ok(pmReminders(pm))) || [] : [];
@@ -147,6 +152,15 @@ export async function viewHome(me) {
     if (un.length) A("warn", `عمولات موظفين مستحقة لم تُصرف: ${sar(sum(un, (d) => Math.round(Number(d.commission) * Number(d.employee_pct)) / 100))} ر.س`, `${un.length} صفقة`, "#finance-commissions");
   }
   if (fin && fin.trustBalance > 0.009) A("warn", `أمانات ملاك لدينا: ${sar(fin.trustBalance)} ر.س`, "إيجارات محصّلة لم تُحوَّل للملاك بعد", "#pm-statement");
+  const myDrafts = (drafts || []).filter((d) => d.created_by === me.id);
+  if (myDrafts.length) A("warn", `${myDrafts.length} مسودة غير مكتملة`, myDrafts.slice(0, 3).map((d) => `${draftKind(d)}: ${d.title}`).join("، "), myDrafts.length === 1 ? draftHref(myDrafts[0]) : "#drafts");
+  if (sfiles) {
+    const nm = Object.fromEntries((staff || []).map((x) => [x.id, x.full_name]));
+    sfiles.filter((f) => f.expires_on && daysBetween(today, f.expires_on) <= EXPIRY_WARN).sort((a, b) => a.expires_on.localeCompare(b.expires_on)).forEach((f) => {
+      const n = daysBetween(today, f.expires_on);
+      A(n < 0 ? "bad" : "warn", `${f.category} ${nm[f.staff_id] || ""} ${n < 0 ? `منتهية منذ ${-n} يوم` : `تنتهي بعد ${n} يوم`}`, `${f.label} · ${fmtDate(f.expires_on)}`, `#staff-file~${f.staff_id}`);
+    });
+  }
   const binN0 = bin ? (bin.docs?.length || 0) + (bin.items?.length || 0) : 0;
   if (binN0) A("info", `${binN0} عنصر في سلة المحذوفات`, "راجعها أو استرجع ما حُذف بالخطأ", "#trash");
   const attP = P("يحتاج انتباهك", "", att.length

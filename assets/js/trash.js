@@ -9,14 +9,14 @@ import { renderToPdf, pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
 
 const DOC_LABEL = { receipt: "سند قبض", payment: "سند صرف", contract: "عقد / نموذج", invoice: "فاتورة" };
-export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي", pm_leases: "عقد إيجار" };
+export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي", pm_leases: "عقد إيجار", drafts: "مسودة", staff_files: "مستند موظف" };
 const FIELD = {
   title: "العنوان", description: "البيان", name: "الاسم", category: "النوع", amount: "المبلغ", debit: "مدين", credit: "دائن", entry_date: "التاريخ", spent_on: "التاريخ",
   deal_date: "التاريخ", deal_type: "نوع الصفقة", client: "العميل", deal_value: "قيمة الصفقة", commission: "العمولة", employee_pct: "نسبة الموظف", note: "ملاحظة", notes: "ملاحظات",
   reason: "السبب", ref: "المرجع", ref_no: "المرجع", party: "الطرف", account: "الحساب", direction: "الحركة", expires_on: "تاريخ الانتهاء", remind_days: "التذكير قبل (يوم)",
-  unit_label: "الوحدة", ejar_no: "رقم عقد إيجار", usage: "نوع العقد", start_date: "البداية", end_date: "النهاية", annual_rent: "الإيجار السنوي", cycle: "الدفع", deposit: "التأمين", status: "الحالة", auto_renew: "تجديد تلقائي", file_name: "ملف العقد",
+  unit_label: "الوحدة", ejar_no: "رقم عقد إيجار", usage: "نوع العقد", start_date: "البداية", end_date: "النهاية", annual_rent: "الإيجار السنوي", cycle: "الدفع", deposit: "التأمين", status: "الحالة", auto_renew: "تجديد تلقائي", file_name: "ملف العقد", label: "الوصف", doc_no: "الرقم", expires_on: "تاريخ الانتهاء", kind: "النوع",
 };
-const HIDE = new Set(["id", "created_by", "created_at", "updated_by", "updated_at", "owner_id", "lease_id", "employee_id", "seq", "batch", "extra", "tenant_id", "file_path", "renew_decision", "notes_updated_at"]);
+const HIDE = new Set(["id", "created_by", "created_at", "updated_by", "updated_at", "owner_id", "lease_id", "employee_id", "seq", "batch", "extra", "tenant_id", "file_path", "renew_decision", "notes_updated_at", "staff_id", "path", "mime", "size_bytes", "uploaded_by", "data", "tpl"]);
 
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 const showErr = (d, m) => { const e = $("#rsErr", d); e.textContent = m; e.hidden = false; };
