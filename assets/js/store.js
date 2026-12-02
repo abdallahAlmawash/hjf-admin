@@ -168,7 +168,7 @@ function demoStore() {
     glPost(db, { entry_date: e.entry_date, name: e.party, description: e.description || e.category, note: e.notes, ref: e.ref_no, debit: e.direction === "in" ? Number(e.amount) : 0,
       credit: e.direction === "out" ? Number(e.amount) : 0, category: e.category, src_ref: "ENT-" + e.id, voided: !!e.void_reason, void_reason: e.void_reason || null, extra: { account: e.account }, created_by: e.created_by });
   }
-  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private" };
+  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private", pm_leases: "pm.manage" };
   async function demoDelete(table, id, code, reason) {
     const p = DEL_PERM[table]; if (!p) throw new AppError("bad", "هذا النوع لا يُحذف");
     const u = need(p);
@@ -177,10 +177,17 @@ function demoStore() {
     const i = list.findIndex((x) => x.id === id); if (i < 0) throw new AppError("bad", "السجل غير موجود");
     const old = list[i];
     if (table === "fin_deals" && old.paid_ref) throw new AppError("bad", "الصفقة صُرفت عمولتها. ألغِ سند الصرف أولاً");
+    let payload = old;
+    if (table === "pm_leases") {
+      const ins = (db.pm.pm_installments ||= []).filter((x) => x.lease_id === id);
+      if (ins.some((x) => x.paid_at || Number(x.paid_amount) > 0)) throw new AppError("bad", "على العقد دفعات محصّلة بسندات. أنهِ العقد بدل حذفه، أو ألغِ السندات أولاً");
+      db.pm.pm_installments = db.pm.pm_installments.filter((x) => x.lease_id !== id);
+      payload = { ...old, _installments: ins };
+    }
     list.splice(i, 1);
     if (table === "fin_entries") glMark(db, "ENT-" + id, "حُذف القيد الأصلي ونُقل إلى المحذوفات");
-    (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: table, src_id: id, title: old.title || old.description || old.name || old.category || old.full_name || "",
-      payload: old, reason_code: code, reason: reason.trim(), deleted_by: u.id, deleted_at: new Date().toISOString() });
+    (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: table, src_id: id, title: old.title || old.description || old.name || old.category || old.full_name || old.unit_label || "",
+      payload, reason_code: code, reason: reason.trim(), deleted_by: u.id, deleted_at: new Date().toISOString() });
     audit(db, "trash.delete", table === "gl_entries" ? "دفتر المدير المالي" : table, { code, reason }); save(db);
   }
   async function demoMarkPaid(iid, ref) {
@@ -282,7 +289,9 @@ function demoStore() {
     async restoreItem(tid) {
       const u = need("docs.restore"); const db = load(); const t = (db.trash || []).find((x) => x.id === tid && !x.restored_at);
       if (!t) throw new AppError("bad", "غير موجود في المحذوفات");
-      if (t.src_table === "gl_entries") (db.gl ||= []).push(t.payload); else ((db.pm ||= {})[t.src_table] ||= []).push(t.payload);
+      const { _installments, ...row } = t.payload;
+      if (t.src_table === "gl_entries") (db.gl ||= []).push(row); else ((db.pm ||= {})[t.src_table] ||= []).push(row);
+      if (_installments) (db.pm.pm_installments ||= []).push(..._installments);
       if (t.src_table === "fin_entries") glMark(db, "ENT-" + t.src_id, null);
       Object.assign(t, { restored_at: new Date().toISOString(), restored_by: u.id }); audit(db, "trash.restore", t.src_table); save(db);
     },
@@ -368,6 +377,15 @@ function demoStore() {
         }
         Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
       },
+    },
+    /* ملف عقد الإيجار: في وضع التجربة يبقى في ذاكرة الصفحة فقط */
+    leaseFile: {
+      async upload(lease, file) {
+        need("pm.manage"); (window.__leaseFiles ||= {})[lease.id] = URL.createObjectURL(file);
+        return this.__set(lease.id, { file_path: `lease/${lease.id}.pdf`, file_name: file.name });
+      },
+      async __set(id, patch) { const db = load(); const r = db.pm.pm_leases.find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
+      async url(lease) { need("pm.view"); return window.__leaseFiles?.[lease.id] || null; },
     },
     /* دفتر المدير المالي (له وحده) */
     gl: {
@@ -545,6 +563,19 @@ function supaStore() {
       async update(table, id, patch) {
         if (table === "pm_installments") return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
         return check(await sb.from(table).update(patch).eq("id", id).select().single());
+      },
+    },
+    leaseFile: {
+      async upload(lease, file) {
+        const path = `lease/${lease.id}${lease.file_path ? "-" + Date.now() : ""}.pdf`;
+        check(await sb.storage.from("documents").upload(path, file, { contentType: "application/pdf", upsert: false }));
+        return check(await sb.from("pm_leases").update({ file_path: path, file_name: String(file.name || "عقد.pdf").slice(0, 120) }).eq("id", lease.id).select().single());
+      },
+      async url(lease) {
+        if (!lease.file_path) return null;
+        const { data, error } = await sb.storage.from("documents").createSignedUrl(lease.file_path, 120);
+        if (error) throw new AppError("bad", error.message);
+        return data.signedUrl;
       },
     },
     gl: {

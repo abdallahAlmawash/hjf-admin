@@ -9,13 +9,14 @@ import { renderToPdf, pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
 
 const DOC_LABEL = { receipt: "سند قبض", payment: "سند صرف", contract: "عقد / نموذج", invoice: "فاتورة" };
-export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي" };
+export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي", pm_leases: "عقد إيجار" };
 const FIELD = {
   title: "العنوان", description: "البيان", name: "الاسم", category: "النوع", amount: "المبلغ", debit: "مدين", credit: "دائن", entry_date: "التاريخ", spent_on: "التاريخ",
   deal_date: "التاريخ", deal_type: "نوع الصفقة", client: "العميل", deal_value: "قيمة الصفقة", commission: "العمولة", employee_pct: "نسبة الموظف", note: "ملاحظة", notes: "ملاحظات",
   reason: "السبب", ref: "المرجع", ref_no: "المرجع", party: "الطرف", account: "الحساب", direction: "الحركة", expires_on: "تاريخ الانتهاء", remind_days: "التذكير قبل (يوم)",
+  unit_label: "الوحدة", ejar_no: "رقم عقد إيجار", usage: "نوع العقد", start_date: "البداية", end_date: "النهاية", annual_rent: "الإيجار السنوي", cycle: "الدفع", deposit: "التأمين", status: "الحالة", auto_renew: "تجديد تلقائي", file_name: "ملف العقد",
 };
-const HIDE = new Set(["id", "created_by", "created_at", "updated_by", "updated_at", "owner_id", "lease_id", "employee_id", "seq", "batch", "extra"]);
+const HIDE = new Set(["id", "created_by", "created_at", "updated_by", "updated_at", "owner_id", "lease_id", "employee_id", "seq", "batch", "extra", "tenant_id", "file_path", "renew_decision", "notes_updated_at"]);
 
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 const showErr = (d, m) => { const e = $("#rsErr", d); e.textContent = m; e.hidden = false; };
@@ -81,7 +82,7 @@ export function deleteItemDialog(table, id, what, done = reload, run) {
 /* ================================================================== */
 /* سلة المحذوفات                                                        */
 /* ================================================================== */
-const fieldVal = (k, v) => v == null || v === "" ? "" : typeof v === "boolean" ? (v ? "نعم" : "لا") : /^(amount|debit|credit|commission|deal_value)$/.test(k) ? sar(v) : /date|_on$/.test(k) ? fmtDate(v) : String(v);
+const fieldVal = (k, v) => v == null || v === "" ? "" : typeof v === "boolean" ? (v ? "نعم" : "لا") : /^(amount|debit|credit|commission|deal_value|annual_rent|deposit)$/.test(k) ? sar(v) : /date|_on$/.test(k) ? fmtDate(v) : String(v);
 const itemRows = (t) => Object.entries(t.payload || {}).filter(([k, v]) => !HIDE.has(k) && v != null && v !== "" && typeof v !== "object").map(([k, v]) => [FIELD[k] || k, fieldVal(k, v)]);
 
 async function viewTrash(me) {
