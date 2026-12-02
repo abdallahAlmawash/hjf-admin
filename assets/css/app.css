@@ -466,3 +466,12 @@ b,strong,.t .ref,.t .amt{font-weight:700}
 
 /* الدور تحت التحية */
 .bar .role-sub{font-size:13.5px;font-weight:700;color:#9A6B3F;margin-top:2px}
+
+/* شرح الخانات (علامة ؟) */
+.hlp{display:inline-grid;place-items:center;width:18px;height:18px;margin-inline-start:4px;border-radius:50%;border:1px solid #C9B79F;background:#FBF7F1;color:#9A6B3F;font:700 11.5px/1 inherit;cursor:pointer;vertical-align:1px;padding:0}
+.hlp:hover,.hlp:focus-visible{background:#9A6B3F;color:#fff;border-color:#9A6B3F}
+.hint{margin:2px 0 6px;padding:9px 11px;border-radius:8px;background:#FBF7F1;border:1px solid #EADFCF;color:#4A3B2C;font-size:12.8px;font-weight:400;line-height:1.75}
+.zrules{margin-top:6px;font-size:13px;line-height:1.8}
+.zrules summary{cursor:pointer;font-weight:700;color:#9A6B3F}
+.zrules ul{margin:8px 0 0;padding-inline-start:18px}
+.zrules li{margin-bottom:6px}

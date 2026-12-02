@@ -143,6 +143,63 @@ function demoStore() {
   };
   const audit = (db, action, target, details) => db.audit.unshift({ at: new Date().toISOString(), actor: me()?.id, action, target, details });
   const need = (perm) => { const u = me(); if (!can(u, perm)) throw new AppError("forbidden", "لا تملك الصلاحية"); return u; };
+  function demoRecalc(pm, iid) {
+    const i = (pm.pm_installments || []).find((x) => x.id === iid); if (!i) return;
+    const ps = (pm.pm_inst_payments || []).filter((p) => p.installment_id === iid);
+    const s = Math.round(ps.reduce((a, p) => a + Number(p.amount), 0) * 100) / 100;
+    i.paid_amount = s; i.paid_at = s >= Number(i.amount) - 0.009 ? ps.map((p) => p.paid_on).sort().pop() : null;
+    i.receipt_ref = ps.map((p) => p.receipt_ref).join("، ") || null;
+  }
+  // الدفتر الخاص يتحدث تلقائياً من السندات والقيود (مثل مشغّلات قاعدة البيانات)
+  function glPost(db, g) {
+    db.gl ||= [];
+    const ex = g.src_ref && db.gl.find((x) => x.src_ref === g.src_ref);
+    if (ex) { Object.assign(ex, { voided: g.voided, void_reason: g.void_reason }); return; }
+    db.gl.push({ id: crypto.randomUUID(), seq: db.gl.length + 1, created_at: new Date().toISOString(), ...g });
+  }
+  const glMark = (db, key, reason) => (db.gl || []).filter((x) => x.src_ref === key).forEach((x) => Object.assign(x, { voided: !!reason, void_reason: reason || null }));
+  function glFromDoc(db, d) {
+    if (!["receipt", "payment"].includes(d.doc_type) || !d.amount) return;
+    glPost(db, { entry_date: d.issue_date, name: d.party_name, description: [d.data?.purpose_type, d.data?.purpose, d.data?.property].filter(Boolean).join(" · "),
+      note: d.data?.notes || null, ref: d.ref_no, debit: d.doc_type === "receipt" ? Number(d.amount) : 0, credit: d.doc_type === "payment" ? Number(d.amount) : 0,
+      category: d.data?.purpose_type || "أخرى", src_ref: d.ref_no, voided: d.status === "void", void_reason: d.void_reason || null, extra: { method: d.data?.method, owner_ref: d.data?.owner_ref }, created_by: d.created_by });
+  }
+  function glFromEntry(db, e) {
+    glPost(db, { entry_date: e.entry_date, name: e.party, description: e.description || e.category, note: e.notes, ref: e.ref_no, debit: e.direction === "in" ? Number(e.amount) : 0,
+      credit: e.direction === "out" ? Number(e.amount) : 0, category: e.category, src_ref: "ENT-" + e.id, voided: !!e.void_reason, void_reason: e.void_reason || null, extra: { account: e.account }, created_by: e.created_by });
+  }
+  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private" };
+  async function demoDelete(table, id, code, reason) {
+    const p = DEL_PERM[table]; if (!p) throw new AppError("bad", "هذا النوع لا يُحذف");
+    const u = need(p);
+    if (!code || (reason || "").trim().length < 3) throw new AppError("bad", "اختر سبب الحذف واكتب التفاصيل");
+    const db = load(); const list = table === "gl_entries" ? (db.gl ||= []) : ((db.pm ||= {})[table] ||= []);
+    const i = list.findIndex((x) => x.id === id); if (i < 0) throw new AppError("bad", "السجل غير موجود");
+    const old = list[i];
+    if (table === "fin_deals" && old.paid_ref) throw new AppError("bad", "الصفقة صُرفت عمولتها. ألغِ سند الصرف أولاً");
+    list.splice(i, 1);
+    if (table === "fin_entries") glMark(db, "ENT-" + id, "حُذف القيد الأصلي ونُقل إلى المحذوفات");
+    (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: table, src_id: id, title: old.title || old.description || old.name || old.category || old.full_name || "",
+      payload: old, reason_code: code, reason: reason.trim(), deleted_by: u.id, deleted_at: new Date().toISOString() });
+    audit(db, "trash.delete", table === "gl_entries" ? "دفتر المدير المالي" : table, { code, reason }); save(db);
+  }
+  async function demoMarkPaid(iid, ref) {
+    const u = need("receipts.create"); const db = load(); const pm = (db.pm ||= {});
+    const d = db.docs.find((x) => x.ref_no === ref && x.doc_type === "receipt" && x.status === "issued");
+    if (!d) throw new AppError("bad", "السند غير موجود");
+    if (d.created_by !== u.id && !can(u, "pm.manage")) throw new AppError("forbidden", "لا تملك الصلاحية");
+    const i = (pm.pm_installments || []).find((x) => x.id === iid); if (!i) throw new AppError("bad", "الدفعة غير موجودة");
+    pm.pm_inst_payments ||= [];
+    if (pm.pm_inst_payments.some((p) => p.receipt_ref === ref)) throw new AppError("bad", "هذا السند مربوط بدفعة أخرى");
+    const paid = i.paid_amount != null ? Number(i.paid_amount) : i.paid_at ? Number(i.amount) : 0, remaining = Number(i.amount) - paid;
+    if (remaining <= 0.009) throw new AppError("bad", "الدفعة مسددة بالكامل");
+    if (Number(d.amount) > remaining + 0.009) throw new AppError("bad", `مبلغ السند (${d.amount}) أكبر من المتبقي على الدفعة (${remaining})`);
+    pm.pm_inst_payments.push({ id: crypto.randomUUID(), installment_id: iid, receipt_ref: ref, amount: Number(d.amount), paid_on: d.issue_date, created_at: new Date().toISOString() });
+    demoRecalc(pm, iid);
+    const l = (pm.pm_leases || []).find((x) => x.id === i.lease_id), g = (db.gl || []).find((x) => x.src_ref === ref);
+    if (l && g) g.extra = { ...(g.extra || {}), owner_ref: l.owner_id, unit: l.unit_label };
+    save(db); return i;
+  }
 
   return {
     demo: true,
@@ -210,8 +267,38 @@ function demoStore() {
     async listDocuments({ type = "receipt" } = {}) {
       const u = me(); const db = load();
       const names = Object.fromEntries(db.staff.map((s) => [s.id, s.full_name]));
-      return db.docs.filter((d) => d.doc_type === type && (can(u, "receipts.view_all") || d.created_by === u.id))
+      return db.docs.filter((d) => d.doc_type === type && !d.deleted_at && (can(u, "receipts.view_all") || d.created_by === u.id))
         .map((d) => ({ ...d, created_by_name: names[d.created_by] || "" }));
+    },
+    async listTrash() {
+      need("docs.restore"); const db = load();
+      const names = Object.fromEntries(db.staff.map((s) => [s.id, s.full_name]));
+      return {
+        docs: db.docs.filter((d) => d.deleted_at).map((d) => ({ ...d, created_by_name: names[d.created_by] || "", deleted_by_name: names[d.deleted_by] || "" })),
+        items: (db.trash || []).filter((t) => !t.restored_at).map((t) => ({ ...t, deleted_by_name: names[t.deleted_by] || "" })),
+      };
+    },
+    async deleteItem(table, id, code, reason) { return demoDelete(table, id, code, reason); },
+    async restoreItem(tid) {
+      const u = need("docs.restore"); const db = load(); const t = (db.trash || []).find((x) => x.id === tid && !x.restored_at);
+      if (!t) throw new AppError("bad", "غير موجود في المحذوفات");
+      if (t.src_table === "gl_entries") (db.gl ||= []).push(t.payload); else ((db.pm ||= {})[t.src_table] ||= []).push(t.payload);
+      if (t.src_table === "fin_entries") glMark(db, "ENT-" + t.src_id, null);
+      Object.assign(t, { restored_at: new Date().toISOString(), restored_by: u.id }); audit(db, "trash.restore", t.src_table); save(db);
+    },
+    async trashDocument(id, code, reason) {
+      need("receipts.void"); const db = load(); const d = db.docs.find((x) => x.id === id);
+      if (!d || d.deleted_at) throw new AppError("bad", "المستند غير متاح");
+      if (d.status !== "void") throw new AppError("bad", "ألغِ المستند أولاً، ثم احذفه");
+      if (!code || (reason || "").trim().length < 3) throw new AppError("bad", "اختر سبب الحذف واكتب التفاصيل");
+      Object.assign(d, { deleted_at: new Date().toISOString(), deleted_by: me().id, delete_code: code, delete_reason: reason.trim().slice(0, 500) });
+      audit(db, "document.trash", d.ref_no, { code, reason }); save(db);
+    },
+    async restoreDocument(id) {
+      need("docs.restore"); const db = load(); const d = db.docs.find((x) => x.id === id);
+      if (!d?.deleted_at) throw new AppError("bad", "المستند غير موجود في المحذوفات");
+      Object.assign(d, { deleted_at: null, deleted_by: null, delete_code: null, delete_reason: null });
+      audit(db, "document.restore", d.ref_no); save(db);
     },
     async issueDocument(doc) {
       const u = need({ payment: "payments.create", contract: "contracts.create" }[doc.doc_type] || "receipts.create"); const db = load();
@@ -221,7 +308,7 @@ function demoStore() {
       db.counters[k] = (db.counters[k] || 0) + 1;
       const row = { ...doc, id: crypto.randomUUID(), ref_no: `HJF-${prefix}-${y}-${String(db.counters[k]).padStart(4, "0")}`,
         verify_code: randHex(6), status: "issued", created_by: u.id, created_at: new Date().toISOString() };
-      db.docs.unshift(row); audit(db, "document.issue", row.ref_no, { amount: row.amount }); save(db);
+      db.docs.unshift(row); glFromDoc(db, row); audit(db, "document.issue", row.ref_no, { amount: row.amount }); save(db);
       return { ...row, created_by_name: u.full_name };
     },
     async attachPdf(row, blob, sha) {
@@ -241,6 +328,14 @@ function demoStore() {
       const db = load(); const d = db.docs.find((x) => x.id === id);
       if (d.status === "void") throw new AppError("bad", "ملغى مسبقاً");
       Object.assign(d, { status: "void", void_reason: reason.trim(), voided_at: new Date().toISOString(), voided_by: me().id });
+      // فك الربط: الدفعة ترجع غير مدفوعة، والصفقة ترجع مستحقة
+      const pm = (db.pm ||= {});
+      const hit = (pm.pm_inst_payments || []).filter((p) => p.receipt_ref === d.ref_no);
+      pm.pm_inst_payments = (pm.pm_inst_payments || []).filter((p) => p.receipt_ref !== d.ref_no);
+      hit.forEach((p) => demoRecalc(pm, p.installment_id));
+      (pm.pm_installments || []).filter((i) => i.receipt_ref === d.ref_no).forEach((i) => Object.assign(i, { paid_at: null, receipt_ref: null, paid_amount: 0 }));
+      (pm.fin_deals || []).forEach((x) => { if (x.paid_ref === d.ref_no) x.paid_ref = null; if (x.receipt_ref === d.ref_no) x.receipt_ref = null; });
+      glMark(db, d.ref_no, d.void_reason);
       audit(db, "document.void", d.ref_no, { reason }); save(db);
     },
     async verify(ref, code) {
@@ -255,16 +350,40 @@ function demoStore() {
       async insert(table, row) {
         const u = need("pm.manage"); const db = load(); db.pm ||= {}; db.pm[table] ||= [];
         const r = { id: crypto.randomUUID(), created_by: u.id, created_at: new Date().toISOString(), ...row };
-        db.pm[table].push(r); audit(db, `pm.insert.${table}`, r.full_name || r.unit_label || r.description || ""); save(db); return r;
+        db.pm[table].push(r); if (table === "fin_entries") glFromEntry(db, r); audit(db, `pm.insert.${table}`, r.full_name || r.unit_label || r.description || ""); save(db); return r;
       },
       async insertMany(table, rows) {
         need("pm.manage"); const db = load(); db.pm ||= {}; db.pm[table] ||= [];
         const out = rows.map((row) => ({ id: crypto.randomUUID(), ...row })); db.pm[table].push(...out); save(db); return out;
       },
       async update(table, id, patch) {
-        need(table === "pm_installments" && Object.keys(patch).every((k) => ["paid_at", "receipt_ref"].includes(k)) && can(me(), "receipts.create") ? "receipts.create" : "pm.manage"); const db = load(); const r = (db.pm?.[table] || []).find((x) => x.id === id);
-        if (!r) throw new AppError("bad", "السجل غير موجود"); Object.assign(r, patch); save(db); return r;
+        if (table === "pm_installments") return demoMarkPaid(id, patch.receipt_ref);
+        const u = need("pm.manage"); const db = load(); const r = (db.pm?.[table] || []).find((x) => x.id === id);
+        if (!r) throw new AppError("bad", "السجل غير موجود");
+        if (table === "pm_leases" && patch.status && patch.status !== r.status) {
+          if (r.status !== "active") throw new AppError("bad", "العقد منتهٍ مسبقاً");
+          if ((patch.end_reason || "").trim().length < 5) throw new AppError("bad", "اكتب سبب إنهاء العقد");
+          patch = { ...patch, ended_at: patch.ended_at || riyadhToday() };
+          audit(db, "pm.lease_end", r.unit_label, { reason: patch.end_reason });
+        }
+        Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
       },
+    },
+    /* دفتر المدير المالي (له وحده) */
+    gl: {
+      async list() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl || [])]; },
+      async insertMany(rows) {
+        const u = need("ledger.private"); const db = load(); db.gl ||= []; let n = db.gl.length;
+        const out = rows.map((r) => ({ id: crypto.randomUUID(), seq: ++n, created_by: u.id, created_at: new Date().toISOString(), ...r }));
+        db.gl.push(...out); audit(db, "gl.insert", "دفتر المدير المالي"); save(db); return out;
+      },
+      async insert(row) { return (await this.insertMany([row]))[0]; },
+      async update(id, patch) {
+        const u = need("ledger.private"); const db = load(); const r = (db.gl || []).find((x) => x.id === id);
+        if (!r) throw new AppError("bad", "القيد غير موجود");
+        Object.assign(r, patch, { updated_by: u.id, updated_at: new Date().toISOString() }); audit(db, "gl.update", "دفتر المدير المالي"); save(db); return r;
+      },
+      async remove(ids, code, reason) { for (const id of [].concat(ids)) await demoDelete("gl_entries", id, code, reason); },
     },
     /* التوقيع الإلكتروني (تجريبي: داخل هذا المتصفح فقط) */
     async esignCreate(row, r) {
@@ -321,6 +440,24 @@ function supaStore() {
     return data;
   }
   const check = ({ data, error }) => { if (error) throw new AppError("bad", error.message); return data; };
+  // جلب كل الصفوف على دفعات (الخادم يعيد ١٠٠٠ صف كحد أقصى في الطلب الواحد)
+  async function all(q) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const rows = check(await q().range(from, from + 999));
+      out.push(...rows);
+      if (rows.length < 1000) return out;
+    }
+  }
+  async function withNames(rows, keys = ["created_by"]) {
+    const ids = [...new Set(rows.flatMap((r) => keys.map((k) => r[k])).filter(Boolean))];
+    const names = {};
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data } = await sb.from("profiles").select("id,full_name").in("id", ids.slice(i, i + 150));
+      (data || []).forEach((p) => (names[p.id] = p.full_name));
+    }
+    return names;
+  }
 
   return {
     demo: false,
@@ -349,18 +486,26 @@ function supaStore() {
     async setActive(id, active) { await fn("admin-users", { action: "set_active", id, active }); },
     async setRole(id, role) { await fn("admin-users", { action: "set_role", id, role }); },
     async resetPassword(id, password) { await fn("admin-users", { action: "reset_password", id, password }); },
-    async listDocuments({ type = "receipt", limit = 300 } = {}) {
-      const rows = check(await sb.from("documents").select("*").eq("doc_type", type).order("created_at", { ascending: false }).limit(limit));
-      const ids = [...new Set(rows.map((r) => r.created_by))];
-      let names = {};
-      if (ids.length) {
-        const { data } = await sb.from("profiles").select("id,full_name").in("id", ids);
-        names = Object.fromEntries((data || []).map((p) => [p.id, p.full_name]));
-      }
+    async listDocuments({ type = "receipt" } = {}) {
+      const rows = await all(() => sb.from("documents").select("*").eq("doc_type", type).is("deleted_at", null).order("created_at", { ascending: false }).order("id"));
+      const names = await withNames(rows);
       const u = await this.currentUser();
       names[u.id] = u.full_name;
       return rows.map((r) => ({ ...r, created_by_name: names[r.created_by] || "" }));
     },
+    async listTrash() {
+      const rows = await all(() => sb.from("documents").select("*").not("deleted_at", "is", null).order("deleted_at", { ascending: false }).order("id"));
+      const items = await all(() => sb.from("trash_bin").select("*").is("restored_at", null).order("deleted_at", { ascending: false }).order("id"));
+      const names = await withNames([...rows, ...items], ["created_by", "deleted_by"]);
+      return {
+        docs: rows.map((r) => ({ ...r, created_by_name: names[r.created_by] || "", deleted_by_name: names[r.deleted_by] || "" })),
+        items: items.map((t) => ({ ...t, deleted_by_name: names[t.deleted_by] || "" })),
+      };
+    },
+    async trashDocument(id, code, reason) { check(await sb.rpc("trash_document", { p_id: id, p_code: code || "", p_reason: reason || "" })); },
+    async deleteItem(table, id, code, reason) { check(await sb.rpc("delete_item", { p_table: table, p_id: id, p_code: code || "", p_reason: reason || "" })); },
+    async restoreItem(id) { check(await sb.rpc("restore_item", { p_trash: id })); },
+    async restoreDocument(id) { check(await sb.rpc("restore_document", { p_id: id })); },
     async issueDocument(doc) {
       const row = check(await sb.from("documents").insert(doc).select().single());
       const u = await this.currentUser();
@@ -394,12 +539,25 @@ function supaStore() {
       check(await sb.from("documents").update({ status: "void", void_reason: reason }).eq("id", id));
     },
     pm: {
-      async list(table) { return check(await sb.from(table).select("*").limit(5000)); },
+      async list(table) { return all(() => sb.from(table).select("*").order("id")); },
       async insert(table, row) { return check(await sb.from(table).insert(row).select().single()); },
       async insertMany(table, rows) { return check(await sb.from(table).insert(rows).select()); },
       async update(table, id, patch) {
-        if (table === "pm_installments" && patch.receipt_ref) return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
+        if (table === "pm_installments") return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
         return check(await sb.from(table).update(patch).eq("id", id).select().single());
+      },
+    },
+    gl: {
+      async list() { return all(() => sb.from("gl_entries").select("*").order("entry_date").order("seq")); },
+      async insertMany(rows) {
+        const out = [];
+        for (let i = 0; i < rows.length; i += 500) out.push(...check(await sb.from("gl_entries").insert(rows.slice(i, i + 500)).select()));
+        return out;
+      },
+      async insert(row) { return check(await sb.from("gl_entries").insert(row).select().single()); },
+      async update(id, patch) { return check(await sb.from("gl_entries").update(patch).eq("id", id).select().single()); },
+      async remove(ids, code, reason) {
+        for (const id of [].concat(ids)) check(await sb.rpc("delete_item", { p_table: "gl_entries", p_id: id, p_code: code || "", p_reason: reason || "" }));
       },
     },
     /* التوقيع الإلكتروني: الرمز يُنشأ هنا ولا يُحفظ إلا مُجزّأً (hash) */

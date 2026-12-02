@@ -11,6 +11,8 @@ import { financeRoutes, linkPaidDeal, PAY_PREFILL_KEY } from "./finance.js";
 import { activityRoutes } from "./activity.js";
 import { ownerRoutes } from "./owners.js";
 import { accountingRoutes } from "./accounting.js";
+import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./trash.js";
+import { glRoutes } from "./ledger-private.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -41,10 +43,12 @@ const NAV = [
   { href: "#fin-ledger", label: "الدفتر وكشف الحساب", ic: "rcv", perm: ["finance.view"] },
   { href: "#fin-tax", label: "الزكاة والضريبة والصدقة", ic: "pay", perm: ["finance.view"] },
   { href: "#finance-commissions", label: "العمولات", ic: "com", perm: ["finance.view"] },
+  { href: "#gl", label: "دفتر المدير المالي", ic: "stm", perm: ["ledger.private", "ledger.view"] },
   { grp: "الإدارة" },
   { href: "#reminders", label: "التذكيرات المهمة", ic: "bell", perm: ["pm.view"] },
   { href: "#staff", label: "الموظفون والصلاحيات", ic: "staff", perm: ["staff.manage"] },
   { href: "#activity", label: "سجل النشاط والأداء", ic: "stm", perm: ["audit.view"] },
+  { href: "#trash", label: "سلة المحذوفات", ic: "trash", perm: ["docs.restore"] },
   { href: "#account", label: "حسابي", ic: "acc" },
 ];
 function drawNav(path) {
@@ -69,6 +73,8 @@ const routes = {
   ...activityRoutes,
   ...ownerRoutes,
   ...accountingRoutes,
+  ...trashRoutes,
+  ...glRoutes,
 };
 async function route() {
   // المسار قد يحمل معاملاً بعد ~ مثل #owner~<id>
@@ -144,7 +150,7 @@ function receiptTable(rows, { compact = false, type = "receipt" } = {}) {
       <td>${esc(r.party_name)}${r.status === "void" ? ' <span class="tag no">ملغى</span>' : ""}</td>
       ${compact ? "" : `<td class="hide-m">${esc(r.data?.purpose_type || "")}</td><td class="hide-m">${METHODS[r.data?.method] || ""}</td><td class="hide-m">${esc(r.created_by_name)}</td>`}
       <td class="amt ltr">${sar(r.amount)}</td>
-      <td class="acts"><button class="btn ghost sm" data-act="pdf" title="تنزيل PDF">${icon("dl")}<span class="sr">تنزيل</span></button>${!compact && r.status !== "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="void">إلغاء</button>' : ""}</td>
+      <td class="acts"><button class="btn ghost sm" data-act="pdf" title="تنزيل PDF">${icon("dl")}<span class="sr">تنزيل</span></button>${!compact && r.status !== "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="void">إلغاء</button>' : ""}${!compact && r.status === "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="trash">حذف</button>' : ""}</td>
     </tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -152,7 +158,8 @@ function bindReceiptActions(rows) {
   $$("[data-act]", view).forEach((b) => b.addEventListener("click", async () => {
     const row = rows.find((r) => r.id === b.closest("tr").dataset.id);
     if (b.dataset.act === "pdf") return downloadReceipt(row, b);
-    if (b.dataset.act === "void") return voidDialog(row);
+    if (b.dataset.act === "void") return voidDocDialog(row, route);
+    if (b.dataset.act === "trash") return trashDocDialog(row, route);
   }));
 }
 
@@ -166,25 +173,6 @@ async function downloadReceipt(row, btn) {
     downloadBlob(blob, `${row.ref_no}${o.draft ? "-مسودة" : ""}.pdf`);
   } catch (x) { toast(errText(x), true); }
   finally { busy(btn, false); }
-}
-
-function voidDialog(row) {
-  modal(`<header><h3>إلغاء السند ${esc(row.ref_no)}</h3></header>
-    <form method="dialog" class="db" id="vf">
-      <div class="alert warn">الإلغاء نهائي. يبقى السند محفوظاً في السجل بختم "ملغى"، ويظهر ملغى عند التحقق منه.</div>
-      <label class="field"><span>سبب الإلغاء</span><textarea class="in" id="vr" required minlength="5" maxlength="300" placeholder="مثال: خطأ في المبلغ، صدر بدلاً منه السند رقم …"></textarea></label>
-      <div class="alert err" id="ve" hidden></div>
-    </form>
-    <footer><button class="btn danger" id="vgo" type="button">تأكيد الإلغاء</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
-    $("#vgo", d).addEventListener("click", async (e) => {
-      const B = e.currentTarget;
-      const reason = $("#vr", d).value.trim();
-      if (reason.length < 5) { $("#ve", d).textContent = "اكتب سبب الإلغاء (٥ أحرف على الأقل)."; $("#ve", d).hidden = false; return; }
-      busy(B, true);
-      try { await store.voidDocument(row.id, reason); dlg.close(); toast("تم إلغاء السند"); route(); }
-      catch (x) { $("#ve", d).textContent = errText(x); $("#ve", d).hidden = false; busy(B, false); }
-    });
-  });
 }
 
 async function viewReceipts(_m, type = "receipt") {
@@ -323,6 +311,7 @@ async function viewNewReceipt(_m, type = "receipt") {
     if (!d.issue_date) problems.push("التاريخ");
     if (d.data.method === "cheque" && !d.data.method_ref) problems.push("رقم الشيك");
     if (d.amount && d.amount > 99999999) problems.push("المبلغ أكبر من المسموح");
+    if (prefill?.installment_id && d.amount && prefill.remaining && d.amount > Number(prefill.remaining) + 0.009) problems.push(`المبلغ أكبر من المتبقي على الدفعة (${sar(prefill.remaining)} ر.س)`);
     fe.hidden = !problems.length; fe.textContent = problems.length ? "أكمل: " + problems.join("، ") : "";
     $$('[name="party_name"],[name="amount"]', f).forEach((i) => i.setAttribute("aria-invalid", problems.some((p) => i.closest(".field").textContent.includes(p.slice(0, 4))) ? "true" : "false"));
     if (problems.length) return;

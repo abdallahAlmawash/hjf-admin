@@ -3,6 +3,7 @@
 import { store, can, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
+import { deleteItemDialog } from "./trash.js";
 
 const T = "fin_deals";
 const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -14,36 +15,44 @@ const num = (x) => Number(String(x ?? "").replace(/[,\s]/g, "")) || 0;
 /* ================================================================== */
 async function viewMonthly(me) {
   setHead("المالية", "الدخل والمصروفات");
-  const [rc, py] = await Promise.all([store.listDocuments({ type: "receipt" }), store.listDocuments({ type: "payment" })]);
-  const live = (a) => a.filter((r) => r.status !== "void");
+  // نفس تصنيف الدفتر: الإيراد إيراد الشركة فقط (مع أتعاب الإدارة)، والأمانات خارج الدخل
+  const { ledger, summarize, CLASSES } = await import("./accounting.js");
+  const { rows } = await ledger();
   const today = riyadhToday();
   const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1 - i, 1)); return d.toISOString().slice(0, 7); });
-  const sum = (a, m) => a.filter((r) => r.issue_date.startsWith(m)).reduce((s, r) => s + Number(r.amount), 0);
-  const R = live(rc), P = live(py);
-  const rows = months.map((m) => ({ m, inc: sum(R, m), exp: sum(P, m) }));
-  const cur = rows[0];
-  const byCat = (a, m) => { const o = {}; a.filter((r) => r.issue_date.startsWith(m)).forEach((r) => (o[r.data?.purpose_type || "أخرى"] = (o[r.data?.purpose_type || "أخرى"] || 0) + Number(r.amount))); return Object.entries(o).sort((x, y) => y[1] - x[1]); };
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.inc, r.exp)));
+  const end = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const data = months.map((m) => ({ m, s: summarize(rows, m + "-01", end(m)) }));
+  const cur = data[0];
+  const live = rows.filter((r) => !r.void);
+  const byCat = (m, cls, dir) => {
+    const o = {};
+    live.filter((r) => r.date.startsWith(m) && r.dir === dir && r.cls === cls).forEach((r) => (o[r.cat] = (o[r.cat] || 0) + r.amount - (cls === "trust" ? r.fee || 0 : 0)));
+    if (cls === "rev" && dir === "in") { const f = live.filter((r) => r.date.startsWith(m)).reduce((a, r) => a + (r.fee || 0), 0); if (f) o["أتعاب إدارة (من إيجارات الملاك)"] = f; }
+    return Object.entries(o).filter(([, v]) => v).sort((x, y) => y[1] - x[1]);
+  };
+  const max = Math.max(1, ...data.map((r) => Math.max(r.s.rev, r.s.exp)));
   const label = (m) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+  const mn = MONTHS[+cur.m.slice(5) - 1];
   view.innerHTML = `${tabs("finance")}
     <div class="stats">
-      <div class="stat"><span>مقبوضات ${MONTHS[+cur.m.slice(5) - 1]}</span><b>${sar(cur.inc)}<small>ر.س</small></b></div>
-      <div class="stat"><span>مصروفات ${MONTHS[+cur.m.slice(5) - 1]}</span><b>${sar(cur.exp)}<small>ر.س</small></b></div>
-      <div class="stat"><span>الصافي</span><b class="${cur.inc - cur.exp < 0 ? "neg" : ""}">${sar(cur.inc - cur.exp)}<small>ر.س</small></b></div>
-      <div class="stat"><span>الصافي آخر ١٢ شهراً</span><b>${sar(rows.reduce((s, r) => s + r.inc - r.exp, 0))}<small>ر.س</small></b></div>
+      <div class="stat"><span>إيراد الشركة ${mn}</span><b>${sar(cur.s.rev)}<small>ر.س</small></b></div>
+      <div class="stat"><span>مصروفات ${mn}</span><b>${sar(cur.s.exp)}<small>ر.س</small></b></div>
+      <div class="stat"><span>صافي الربح</span><b class="${cur.s.net < 0 ? "neg" : ""}">${sar(cur.s.net)}<small>ر.س</small></b></div>
+      <div class="stat"><span>صافي الربح آخر ١٢ شهراً</span><b>${sar(data.reduce((a, r) => a + r.s.net, 0))}<small>ر.س</small></b></div>
     </div>
     <div class="grid2">
-      <section class="panel"><header><h2>آخر ١٢ شهراً</h2><div class="sp"></div><span class="lg"><i class="inc"></i>مقبوضات</span><span class="lg"><i class="exp"></i>مصروفات</span></header>
-        <div class="scroll"><table class="t"><thead><tr><th>الشهر</th><th style="width:40%"></th><th class="amt">المقبوضات</th><th class="amt">المصروفات</th><th class="amt">الصافي</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr><td style="white-space:nowrap">${label(r.m)}</td><td><div class="bars"><i class="inc" style="width:${(r.inc / max) * 100}%"></i><i class="exp" style="width:${(r.exp / max) * 100}%"></i></div></td>
-          <td class="amt ltr">${sar(r.inc)}</td><td class="amt ltr">${sar(r.exp)}</td><td class="amt ltr${r.inc - r.exp < 0 ? " neg" : ""}">${sar(r.inc - r.exp)}</td></tr>`).join("")}
+      <section class="panel"><header><h2>آخر ١٢ شهراً</h2><div class="sp"></div><span class="lg"><i class="inc"></i>إيراد</span><span class="lg"><i class="exp"></i>مصروفات</span></header>
+        <div class="scroll"><table class="t"><thead><tr><th>الشهر</th><th style="width:34%"></th><th class="amt">الإيراد</th><th class="amt">المصروفات</th><th class="amt">الصافي</th><th class="amt hide-m">أمانات الملاك (صافي)</th></tr></thead><tbody>
+        ${data.map(({ m, s }) => `<tr><td style="white-space:nowrap">${label(m)}</td><td><div class="bars"><i class="inc" style="width:${(s.rev / max) * 100}%"></i><i class="exp" style="width:${(s.exp / max) * 100}%"></i></div></td>
+          <td class="amt ltr">${sar(s.rev)}</td><td class="amt ltr">${sar(s.exp)}</td><td class="amt ltr${s.net < 0 ? " neg" : ""}">${sar(s.net)}</td><td class="amt ltr hide-m">${sar(s.trustIn - s.trustOut)}</td></tr>`).join("")}
         </tbody></table></div></section>
       <div style="display:flex;flex-direction:column;gap:20px">
-        <section class="panel"><header><h2>مصادر الدخل هذا الشهر</h2></header>${catTable(byCat(R, cur.m))}</section>
-        <section class="panel"><header><h2>أبواب الصرف هذا الشهر</h2></header>${catTable(byCat(P, cur.m))}</section>
+        <section class="panel"><header><h2>مصادر الإيراد هذا الشهر</h2></header>${catTable(byCat(cur.m, "rev", "in"))}</section>
+        <section class="panel"><header><h2>أبواب الصرف هذا الشهر</h2></header>${catTable(byCat(cur.m, "exp", "out"))}</section>
+        <section class="panel"><header><h2>أمانات الملاك هذا الشهر</h2></header>${catTable([...byCat(cur.m, "trust", "in").map(([k, v]) => ["مقبوض: " + k, v]), ...byCat(cur.m, "trust", "out").map(([k, v]) => ["محوّل: " + k, v])])}</section>
       </div>
     </div>
-    <p class="muted" style="font-size:13px;margin-top:14px">الأرقام محسوبة من سندات القبض والصرف السارية فقط (الملغاة مستبعدة). هذه دفاتر داخلية، والفواتير الضريبية تصدر من مزوّد معتمد لدى هيئة الزكاة.</p>`;
+    <p class="muted" style="font-size:13px;margin-top:14px">الأرقام من الدفتر بنفس تصنيفه (${Object.values(CLASSES).slice(0, 3).join("، ")}...): إيجارات الملاك والتأمينات أمانات لا تُحسب دخلاً، وأتعاب الإدارة المقتطعة منها تُحسب إيراداً. السندات الملغاة والقيود المعكوسة مستبعدة. هذه دفاتر داخلية، والفواتير الضريبية تصدر من مزوّد معتمد لدى هيئة الزكاة.</p>`;
 }
 const catTable = (a) => !a.length ? '<div class="empty">لا توجد حركة</div>' :
   `<table class="t"><tbody>${a.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="amt ltr">${sar(v)}</td></tr>`).join("")}</tbody></table>`;
@@ -70,10 +79,11 @@ async function viewCommissions(me) {
       ${deals.sort((a, b) => b.deal_date.localeCompare(a.deal_date)).map((d) => `<tr data-id="${d.id}"><td class="num">${fmtDate(d.deal_date)}</td><td>${esc(d.title)}${d.client ? `<br><small class="muted">${esc(d.client)}</small>` : ""}</td><td>${esc(d.deal_type)}</td>
         <td>${esc(S[d.employee_id]?.full_name || "")}</td><td class="amt ltr">${sar(d.deal_value)}</td><td class="amt ltr">${sar(d.commission)}</td><td class="amt ltr">${sar(empShare(d))} <small class="muted">(${num(d.employee_pct)}٪)</small></td>
         <td>${d.paid_ref ? `<span class="tag ok">مصروفة</span> <small class="muted ltr">${esc(d.paid_ref)}</small>` : '<span class="tag cu">مستحقة</span>'}</td>
-        <td class="acts">${m && !d.paid_ref && can(me, "payments.create") ? '<button class="btn sec sm" data-pay>صرف</button>' : ""}</td></tr>`).join("")}
+        <td class="acts">${m && !d.paid_ref && can(me, "payments.create") ? '<button class="btn sec sm" data-pay>صرف</button>' : ""}${m && !d.paid_ref ? '<button class="btn ghost sm" data-del>حذف</button>' : ""}</td></tr>`).join("")}
       </tbody></table></div>` : '<div class="empty"><b>لا توجد صفقات</b>سجّل كل صفقة تُغلق مع عمولتها ونصيب الموظف منها.</div>'}</section>`;
   const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
   $("#add")?.addEventListener("click", () => dealDialog(staff, reload));
+  $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const d = deals.find((x) => x.id === b.closest("tr").dataset.id); deleteItemDialog(T, d.id, `صفقة: ${d.title}`, reload); }));
   $$("[data-pay]", view).forEach((b) => b.addEventListener("click", () => {
     const d = deals.find((x) => x.id === b.closest("tr").dataset.id);
     sessionStorage.setItem("hjf_payment_prefill", JSON.stringify({ deal_id: d.id, party_name: S[d.employee_id]?.full_name || "", amount: empShare(d), purpose_type: "عمولة موظف", purpose: `نصيبه من عمولة صفقة ${d.title}` }));

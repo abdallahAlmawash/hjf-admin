@@ -2,7 +2,7 @@
 import { store, can, localPhone, riyadhToday } from "./store.js";
 import { $, $$, esc, view, icon, toast, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
-import { loadAll, leaseState, daysBetween, addMonths } from "./pm.js";
+import { loadAll, leaseState, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen } from "./pm.js";
 import { tplById, expiryOf, expiryTag } from "./contracts.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob, renderToPdf } from "./pdf.js";
@@ -19,7 +19,7 @@ export async function ownerData(id) {
   const o = data.O[id];
   if (!o) return null;
   const leases = data.leases.filter((l) => l.owner_id === id);
-  const refs = new Set(leases.flatMap((l) => l.inst.map((i) => i.receipt_ref).filter(Boolean)));
+  const refs = new Set(leases.flatMap((l) => l.inst.flatMap((i) => paysOf(i).map((p) => p.receipt_ref)).filter(Boolean)));
   const n = norm(o.full_name);
   const mine = (r) => r.data?.owner_ref === id || (n.length > 3 && (norm(r.party_name) === n || norm(r.data?.owner_name) === n));
   const [contracts, receipts, payments] = await Promise.all(["contract", "receipt", "payment"].map((t) => store.listDocuments({ type: t }).catch(() => [])));
@@ -43,8 +43,8 @@ async function viewOwner(me, id) {
     can(me, "contracts.create") ? `<a class="btn sec" href="#contract-pm-contract" data-ref>${icon("plus")}عقد إدارة</a> <a class="btn sec" href="#contract-brokerage" data-ref>${icon("plus")}تسويق حصري</a>` : "");
   const active = leases.filter((l) => l.status === "active");
   const inst = leases.flatMap((l) => l.inst.map((i) => ({ ...i, l })));
-  const collectedY = inst.filter((i) => i.paid_at?.startsWith(year)).reduce((s, i) => s + Number(i.amount), 0);
-  const overdue = inst.filter((i) => !i.paid_at && i.due_date < today && i.l.status === "active");
+  const collectedY = inst.flatMap((i) => paysOf(i)).filter((p) => p.paid_on?.startsWith(year)).reduce((s, p) => s + Number(p.amount), 0);
+  const overdue = inst.filter((i) => isOpen(i.l, i) && i.due_date < today);
   const paidOut = payments.filter((p) => p.status !== "void" && p.issue_date.startsWith(year)).reduce((s, p) => s + Number(p.amount || 0), 0);
   const services = [...new Set(contracts.filter((c) => c.status !== "void").map((c) => SERVICE[c.data?.tpl]).filter(Boolean))];
   if (active.length && !services.includes("إدارة أملاك")) services.unshift("إدارة أملاك");
@@ -63,7 +63,7 @@ async function viewOwner(me, id) {
     <div class="stats">
       <div class="stat"><span>عقود إيجار سارية</span><b>${active.length}</b></div>
       <div class="stat"><span>المحصّل في ${year}</span><b>${sar(collectedY)}<small>ر.س</small></b></div>
-      <div class="stat"><span>دفعات متأخرة</span><b>${overdue.length}${overdue.length ? `<small> · ${sar(overdue.reduce((s, i) => s + Number(i.amount), 0))} ر.س</small>` : ""}</b></div>
+      <div class="stat"><span>دفعات متأخرة</span><b>${overdue.length}${overdue.length ? `<small> · ${sar(overdue.reduce((s, i) => s + remainOf(i), 0))} ر.س</small>` : ""}</b></div>
       <div class="stat"><span>المحوّل للمالك في ${year}</span><b>${sar(paidOut)}<small>ر.س</small></b></div>
     </div>
 
@@ -93,7 +93,7 @@ async function viewOwner(me, id) {
     </section>
     <section class="panel"><header><h2>عقود الإيجار</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${leases.length}</span></header>
       ${tbl(["الوحدة", "المستأجر", "النهاية", "المحصّل", "الحالة"], leases.map((l) => `<tr><td>${esc(l.unit_label)}</td><td>${esc(l.tenant?.full_name || "")}</td><td class="num">${fmtDate(l.end_date)}</td>
-        <td class="num">${sar(l.inst.filter((i) => i.paid_at).reduce((s, i) => s + Number(i.amount), 0))} / ${sar(l.inst.reduce((s, i) => s + Number(i.amount), 0))}</td><td>${leaseState(l, today)}</td></tr>`), "لا توجد عقود إيجار")}
+        <td class="num">${sar(l.inst.reduce((s, i) => s + paidAmt(i), 0))} / ${sar(l.inst.reduce((s, i) => s + Number(i.amount), 0))}</td><td>${leaseState(l, today)}</td></tr>`), "لا توجد عقود إيجار")}
     </section>
     <section class="panel"><header><h2>سندات القبض</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${receipts.length}</span></header>
       ${tbl(["الرقم", "التاريخ", "من", "المبلغ", ""], receipts.map((r) => `<tr data-id="${r.id}" class="${r.status === "void" ? "void" : ""}"><td class="ref ltr">${esc(r.ref_no)}</td><td class="num">${fmtDate(r.issue_date)}</td><td>${esc(r.party_name)}</td><td class="num">${sar(r.amount)}</td><td class="acts">${docBtn(r)}</td></tr>`), "لا توجد سندات قبض مرتبطة بوحدات المالك")}
@@ -170,18 +170,18 @@ function reportDoc(D, f, today) {
 
   const inst = leases.flatMap((l) => l.inst.map((i) => ({ ...i, l })));
   const dueP = inst.filter((i) => inP(i.due_date));
-  const paidP = inst.filter((i) => inP(i.paid_at));
-  const gross = paidP.reduce((s, i) => s + Number(i.amount), 0);
+  const paidP = inst.flatMap((i) => paysOf(i).filter((p) => inP(p.paid_on)).map((p) => ({ ...p, l: i.l })));
+  const gross = paidP.reduce((s, p) => s + Number(p.amount), 0);
   const fee = Math.round(gross * pct) / 100;
   const exp = expenses.filter((x) => inP(x.spent_on));
   const expT = exp.reduce((s, x) => s + Number(x.amount), 0);
   const outP = payments.filter((p) => p.status !== "void" && inP(p.issue_date));
   const outT = outP.reduce((s, p) => s + Number(p.amount || 0), 0);
-  const dueT = dueP.reduce((s, i) => s + Number(i.amount), 0), dueCollected = dueP.filter((i) => i.paid_at && i.paid_at <= to).reduce((s, i) => s + Number(i.amount), 0);
+  const dueT = dueP.reduce((s, i) => s + Number(i.amount), 0), dueCollected = dueP.reduce((s, i) => s + paysOf(i).filter((p) => p.paid_on <= to).reduce((a, p) => a + Number(p.amount), 0), 0);
   const live = contracts.filter((c) => c.status !== "void");
 
   const done = [
-    ...paidP.map((i) => `تحصيل دفعة ${i.l.unit_label} من ${i.l.tenant?.full_name || "المستأجر"} بمبلغ ${sar(i.amount)} ر.س بتاريخ ${fmtDate(i.paid_at)}${i.receipt_ref ? `، سند ${i.receipt_ref}` : ""}`),
+    ...paidP.map((p) => `تحصيل دفعة ${p.l.unit_label} من ${p.l.tenant?.full_name || "المستأجر"} بمبلغ ${sar(p.amount)} ر.س بتاريخ ${fmtDate(p.paid_on)}${p.receipt_ref ? `، سند ${p.receipt_ref}` : ""}`),
     ...exp.map((x) => `${x.description}: ${sar(x.amount)} ر.س بتاريخ ${fmtDate(x.spent_on)}`),
     ...outP.map((p) => `تحويل ${sar(p.amount)} ر.س للمالك بتاريخ ${fmtDate(p.issue_date)}، سند ${p.ref_no}`),
     ...leases.filter((l) => inP(l.start_date)).map((l) => `بدء عقد إيجار ${l.unit_label} مع ${l.tenant?.full_name || ""} حتى ${fmtDate(l.end_date)}`),
@@ -190,13 +190,13 @@ function reportDoc(D, f, today) {
     ...lines(f.done),
   ];
   const notDone = [
-    ...inst.filter((i) => !i.paid_at && i.due_date <= to && i.l.status === "active").map((i) => `دفعة ${i.l.unit_label} المستحقة في ${fmtDate(i.due_date)} بمبلغ ${sar(i.amount)} ر.س لم تُحصَّل، متأخرة ${Math.max(0, daysBetween(i.due_date, today))} يوماً`),
+    ...inst.filter((i) => isOpen(i.l, i) && i.due_date <= to).map((i) => `دفعة ${i.l.unit_label} المستحقة في ${fmtDate(i.due_date)}: ${paidAmt(i) ? `حُصّل منها ${sar(paidAmt(i))} وبقي ${sar(remainOf(i))}` : `بمبلغ ${sar(i.amount)}`} ر.س لم تُحصَّل، متأخرة ${Math.max(0, daysBetween(i.due_date, today))} يوماً`),
     ...leases.filter((l) => l.status === "active" && l.end_date < to).map((l) => `انتهى عقد إيجار ${l.unit_label} في ${fmtDate(l.end_date)} ولم يُجدَّد بعد`),
     ...live.filter((c) => !c.signed_at && c.issue_date <= to).map((c) => `${tplById[c.data?.tpl]?.title || "عقد"} رقم ${c.ref_no} بانتظار التوقيع`),
     ...lines(f.pending),
   ];
   const next = [
-    ...inst.filter((i) => !i.paid_at && i.due_date > to && i.due_date <= nextTo && i.l.status === "active").map((i) => `دفعة ${i.l.unit_label} مستحقة في ${fmtDate(i.due_date)} بمبلغ ${sar(i.amount)} ر.س`),
+    ...inst.filter((i) => isOpen(i.l, i) && i.l.status === "active" && i.due_date > to && i.due_date <= nextTo).map((i) => `دفعة ${i.l.unit_label} مستحقة في ${fmtDate(i.due_date)} بمبلغ ${sar(i.amount)} ر.س`),
     ...leases.filter((l) => l.status === "active" && l.end_date > to && daysBetween(to, l.end_date) <= 90).map((l) => `ينتهي عقد إيجار ${l.unit_label} في ${fmtDate(l.end_date)}، ونقترح البدء في التجديد أو التسويق`),
     ...live.map((c) => ({ c, x: expiryOf(c) })).filter(({ x }) => x && x.end > to && daysBetween(to, x.end) <= 90).map(({ c, x }) => `${x.label} (${c.ref_no}) في ${fmtDate(x.end)}${x.noticeBy && x.noticeBy > to ? `، وآخر موعد لإشعار عدم التجديد ${fmtDate(x.noticeBy)}` : ""}`),
     ...lines(f.plan),
@@ -216,7 +216,7 @@ function reportDoc(D, f, today) {
       ["إجمالي المحصّل خلال الفترة", sar(gross)], [`أتعاب الإدارة (${pct}٪)`, `(${sar(fee)})`], ["المصروفات على العقار", `(${sar(expT)})`], ["**صافي المستحق للمالك عن الفترة**", `**${sar(gross - fee - expT)}**`], ["المحوّل للمالك خلال الفترة", sar(outT)]] },
     ...(leases.length ? [{ t: "h", x: "ثالثاً: الوحدات وعقود الإيجار" },
       { t: "tbl", r: [["الوحدة", "المستأجر", "نهاية العقد", "مستحق الفترة", "المحصّل"], ...leases.filter((l) => l.status === "active" || inP(l.end_date)).map((l) => {
-        const d = l.inst.filter((i) => inP(i.due_date)); return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(d.reduce((s, i) => s + Number(i.amount), 0)), sar(d.filter((i) => i.paid_at).reduce((s, i) => s + Number(i.amount), 0))]; })] }] : []),
+        const d = l.inst.filter((i) => inP(i.due_date)); return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(d.reduce((s, i) => s + Number(i.amount), 0)), sar(d.reduce((s, i) => s + paidAmt(i), 0))]; })] }] : []),
     { t: "h", x: `${leases.length ? "رابعاً" : "ثالثاً"}: ما تم خلال الفترة` }, ...list(done, "لا توجد أعمال مسجلة خلال هذه الفترة."),
     { t: "h", x: `${leases.length ? "خامساً" : "رابعاً"}: ما لم يتم أو يحتاج متابعة` }, ...list(notDone, "لا توجد بنود معلّقة، والحمد لله."),
     { t: "h", x: `${leases.length ? "سادساً" : "خامساً"}: القادم في الفترة التالية` }, ...list(next, "لا توجد مواعيد أو استحقاقات قريبة."),

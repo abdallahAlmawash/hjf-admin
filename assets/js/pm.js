@@ -5,6 +5,8 @@ import { sar } from "./tafqeet.js";
 import { renderStatement } from "./doc-statement.js";
 import { renderToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
+import { reasonFields, readReason } from "./reasons.js";
+import { deleteItemDialog } from "./trash.js";
 
 export const PREFILL_KEY = "hjf_receipt_prefill";
 export const CYCLES = { monthly: ["شهري", 1], quarterly: ["ربع سنوي", 3], semiannual: ["نصف سنوي", 6], annual: ["سنوي", 12] };
@@ -33,16 +35,27 @@ export function buildSchedule(lease) {
   }));
 }
 
+/* ---------- المدفوع والمتبقي (الدفعة قد تُسدَّد على أكثر من سند) ---------- */
+export const paysOf = (i) => (i.pays?.length ? i.pays : i.paid_at && !Number(i.paid_amount) ? [{ receipt_ref: i.receipt_ref || "", amount: Number(i.amount), paid_on: i.paid_at }] : []);
+export const paidAmt = (i) => Math.round(paysOf(i).reduce((s, p) => s + Number(p.amount), 0) * 100) / 100;
+export const remainOf = (i) => Math.max(0, Math.round((Number(i.amount) - paidAmt(i)) * 100) / 100);
+// العقد المنتهي أو المفسوخ: ما استحق قبل إنهائه يبقى متأخرات، وما بعده يسقط
+export const endCut = (l) => (l.status === "active" ? null : l.ended_at || l.end_date);
+export const isOpen = (l, i) => remainOf(i) > 0.009 && (l.status === "active" || i.due_date <= endCut(l));
+
 /* ---------- تحميل البيانات ---------- */
 export async function loadAll() {
-  const [owners, tenants, leases, inst, expenses] = await Promise.all(
-    ["pm_owners", "pm_tenants", "pm_leases", "pm_installments", "pm_owner_expenses"].map((t) => store.pm.list(t)));
+  const [owners, tenants, leases, inst, expenses, pays] = await Promise.all(
+    ["pm_owners", "pm_tenants", "pm_leases", "pm_installments", "pm_owner_expenses", "pm_inst_payments"].map((t) => store.pm.list(t).catch((x) => (t === "pm_inst_payments" ? [] : Promise.reject(x)))));
+  const P = {};
+  pays.forEach((p) => (P[p.installment_id] ||= []).push(p));
+  inst.forEach((i) => (i.pays = (P[i.id] || []).sort((a, b) => a.paid_on.localeCompare(b.paid_on))));
   const O = Object.fromEntries(owners.map((o) => [o.id, o])), T = Object.fromEntries(tenants.map((t) => [t.id, t]));
   const byLease = {};
   inst.forEach((i) => (byLease[i.lease_id] ||= []).push(i));
   Object.values(byLease).forEach((a) => a.sort((x, y) => x.seq - y.seq));
   leases.forEach((l) => { l.owner = O[l.owner_id]; l.tenant = T[l.tenant_id]; l.inst = byLease[l.id] || []; });
-  return { owners, tenants, leases, inst, expenses, O, T };
+  return { owners, tenants, leases, inst, expenses, pays, O, T };
 }
 
 /* ---------- التذكيرات (تُستخدم في الرئيسية) ---------- */
@@ -50,12 +63,12 @@ export async function pmReminders() {
   const today = riyadhToday();
   const { leases } = await loadAll();
   const out = [];
-  for (const l of leases.filter((x) => x.status === "active")) {
+  for (const l of leases) {
     const left = daysBetween(today, l.end_date);
-    if (left <= 60) out.push({ kind: left < 0 ? "late" : "soon", days: left, sort: left, text: left < 0 ? `انتهى عقد ${l.unit_label} منذ ${-left} يوم ولم يُجدَّد` : `عقد ${l.unit_label} ينتهي خلال ${left} يوم`, sub: `المستأجر: ${l.tenant?.full_name || ""} · نهاية العقد ${fmtDate(l.end_date)}`, href: "#pm" });
-    for (const i of l.inst.filter((x) => !x.paid_at)) {
+    if (l.status === "active" && left <= 60) out.push({ kind: left < 0 ? "late" : "soon", days: left, sort: left, text: left < 0 ? `انتهى عقد ${l.unit_label} منذ ${-left} يوم ولم يُجدَّد` : `عقد ${l.unit_label} ينتهي خلال ${left} يوم`, sub: `المستأجر: ${l.tenant?.full_name || ""} · نهاية العقد ${fmtDate(l.end_date)}`, href: "#pm" });
+    for (const i of l.inst.filter((x) => isOpen(l, x))) {
       const d = daysBetween(today, i.due_date);
-      if (d <= 7) out.push({ kind: d < 0 ? "late" : "soon", days: d, sort: d, text: d < 0 ? `دفعة متأخرة ${-d} يوم: ${l.unit_label}` : d === 0 ? `دفعة مستحقة اليوم: ${l.unit_label}` : `دفعة مستحقة خلال ${d} يوم: ${l.unit_label}`, sub: `${l.tenant?.full_name || ""} · ${sar(i.amount)} ر.س`, href: "#pm-dues" });
+      if (d <= 7) out.push({ kind: d < 0 ? "late" : "soon", days: d, sort: d, text: d < 0 ? `دفعة متأخرة ${-d} يوم: ${l.unit_label}${l.status !== "active" ? " (عقد منتهٍ)" : ""}` : d === 0 ? `دفعة مستحقة اليوم: ${l.unit_label}` : `دفعة مستحقة خلال ${d} يوم: ${l.unit_label}`, sub: `${l.tenant?.full_name || ""} · ${sar(remainOf(i))} ر.س${paidAmt(i) ? " متبقية" : ""}`, href: "#pm-dues" });
     }
   }
   return out.sort((a, b) => a.sort - b.sort);
@@ -73,7 +86,7 @@ export function leaseState(l, today) {
   if (left <= 60) return `<span class="tag cu">ينتهي خلال ${left} يوم</span>`;
   return '<span class="tag ok">سارٍ</span>';
 }
-const paidOf = (l) => l.inst.filter((i) => i.paid_at).reduce((s, i) => s + Number(i.amount), 0);
+const paidOf = (l) => l.inst.reduce((s, i) => s + paidAmt(i), 0);
 const totalOf = (l) => l.inst.reduce((s, i) => s + Number(i.amount), 0);
 
 /* ================================================================== */
@@ -84,11 +97,11 @@ async function viewLeases(me) {
   const today = riyadhToday();
   const { leases } = await loadAll();
   const active = leases.filter((l) => l.status === "active");
-  const unpaid = active.flatMap((l) => l.inst.filter((i) => !i.paid_at));
+  const unpaid = leases.flatMap((l) => l.inst.filter((i) => isOpen(l, i)));
   const overdue = unpaid.filter((i) => i.due_date < today);
   const due30 = unpaid.filter((i) => i.due_date >= today && daysBetween(today, i.due_date) <= 30);
   const ending = active.filter((l) => daysBetween(today, l.end_date) <= 60);
-  const sum = (a) => a.reduce((s, i) => s + Number(i.amount), 0);
+  const sum = (a) => a.reduce((s, i) => s + remainOf(i), 0);
   view.innerHTML = `${tabs("pm")}
     <div class="stats">
       <div class="stat"><span>عقود سارية</span><b>${active.length}</b></div>
@@ -97,11 +110,11 @@ async function viewLeases(me) {
       <div class="stat"><span>عقود تنتهي خلال شهرين</span><b>${ending.length}</b></div>
     </div>
     <div class="tools"><input class="in" id="q" type="search" placeholder="بحث بالوحدة أو المستأجر أو المالك">
-      <select class="in" id="st"><option value="active">السارية</option><option value="">الكل</option><option value="ended">المنتهية</option></select></div>
+      <select class="in" id="st"><option value="active">السارية</option><option value="">الكل</option><option value="ended">المنتهية والمفسوخة</option><option value="arrears">عليها متأخرات</option></select></div>
     <section class="panel" id="list"></section>`;
   const draw = () => {
     const q = $("#q").value.trim(), st = $("#st").value;
-    const rows = leases.filter((l) => (!st || l.status === st) && (!q || [l.unit_label, l.tenant?.full_name, l.owner?.full_name, l.ejar_no].some((x) => (x || "").includes(q))))
+    const rows = leases.filter((l) => (!st || (st === "ended" ? l.status !== "active" : st === "arrears" ? l.inst.some((i) => isOpen(l, i) && i.due_date < today) : l.status === st)) && (!q || [l.unit_label, l.tenant?.full_name, l.owner?.full_name, l.ejar_no].some((x) => (x || "").includes(q))))
       .sort((a, b) => a.end_date.localeCompare(b.end_date));
     $("#list").innerHTML = !rows.length ? `<div class="empty"><b>لا توجد عقود</b>${can(me, "pm.manage") ? 'ابدأ بإضافة المالك والمستأجر، ثم <a href="#pm-lease-new">أنشئ عقد إيجار</a>.' : ""}</div>` :
       `<div class="scroll"><table class="t"><thead><tr><th>العقار / الوحدة</th><th>المستأجر</th><th class="hide-m">المالك</th><th class="hide-m">المدة</th><th class="amt">الإيجار السنوي</th><th class="hide-m">الدفع</th><th>المحصّل</th><th>الحالة</th><th></th></tr></thead><tbody>
@@ -122,7 +135,7 @@ async function viewLeases(me) {
 function collect(l, i) {
   sessionStorage.setItem(PREFILL_KEY, JSON.stringify({
     installment_id: i.id, party_name: l.tenant?.full_name || "", party_id: l.tenant?.national_id || "", party_phone: l.tenant?.phone ? localPhone(l.tenant.phone) : "",
-    amount: i.amount, purpose_type: "دفعة إيجار", purpose: `الدفعة ${i.seq} من ${l.inst.length} المستحقة في ${fmtDate(i.due_date)}`, property: l.unit_label,
+    amount: remainOf(i), remaining: remainOf(i), purpose_type: "دفعة إيجار", purpose: `${paidAmt(i) ? "المتبقي من " : ""}الدفعة ${i.seq} من ${l.inst.length} المستحقة في ${fmtDate(i.due_date)}`, property: l.unit_label,
   }));
   dlg.open && dlg.close();
   location.hash = "#receipt-new";
@@ -134,24 +147,48 @@ function leaseDialog(me, l) {
     <div class="db">
       <dl class="kv"><dt>المستأجر</dt><dd>${esc(l.tenant?.full_name)} <span class="muted ltr" style="font-weight:400">${l.tenant?.phone ? localPhone(l.tenant.phone) : ""}</span></dd>
       <dt>المالك</dt><dd>${esc(l.owner?.full_name)}</dd><dt>المدة</dt><dd class="num">${fmtDate(l.start_date)} إلى ${fmtDate(l.end_date)}</dd>
-      <dt>الإيجار</dt><dd><span class="ltr">${sar(l.annual_rent)}</span> ر.س سنوياً، ${CYCLES[l.cycle][0]}</dd>${l.deposit ? `<dt>التأمين</dt><dd class="ltr" style="text-align:right">${sar(l.deposit)}</dd>` : ""}</dl>
-      <table class="t"><thead><tr><th>#</th><th>الاستحقاق</th><th class="amt">المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>
-      ${l.inst.map((i) => `<tr><td class="num">${i.seq}</td><td class="num">${fmtDate(i.due_date)}</td><td class="amt ltr">${sar(i.amount)}</td>
-        <td>${i.paid_at ? `<span class="tag ok">مدفوعة</span> <small class="muted ltr">${esc(i.receipt_ref || "")}</small>` : i.due_date < today ? `<span class="tag no">متأخرة ${daysBetween(i.due_date, today)} يوم</span>` : '<span class="tag">قادمة</span>'}</td>
-        <td class="acts">${!i.paid_at && can(me, "receipts.create") ? `<button class="btn sec sm" data-pay="${i.id}">استلام</button>` : ""}</td></tr>`).join("")}
+      <dt>الإيجار</dt><dd><span class="ltr">${sar(l.annual_rent)}</span> ر.س سنوياً، ${CYCLES[l.cycle][0]}</dd>${l.deposit ? `<dt>التأمين</dt><dd class="ltr" style="text-align:right">${sar(l.deposit)}</dd>` : ""}
+      ${l.status !== "active" ? `<dt>أُنهي</dt><dd>${l.ended_at ? fmtDate(l.ended_at) : ""}${l.end_reason ? ` · ${esc(l.end_reason)}` : ""}</dd>` : ""}</dl>
+      <table class="t"><thead><tr><th>#</th><th>الاستحقاق</th><th class="amt">المبلغ</th><th class="amt">المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${l.inst.map((i) => { const pd = paidAmt(i), rem = remainOf(i), open = isOpen(l, i); return `<tr><td class="num">${i.seq}</td><td class="num">${fmtDate(i.due_date)}</td><td class="amt ltr">${sar(i.amount)}</td><td class="amt ltr">${pd ? sar(pd) : ""}</td>
+        <td>${rem <= 0.009 ? '<span class="tag ok">مدفوعة</span>' : !open ? '<span class="tag">ساقطة بإنهاء العقد</span>' : `${pd ? `<span class="tag cu">جزئية، متبقٍ ${sar(rem)}</span> ` : ""}${i.due_date < today ? `<span class="tag no">متأخرة ${daysBetween(i.due_date, today)} يوم</span>` : pd ? "" : '<span class="tag">قادمة</span>'}`}
+          ${paysOf(i).map((p) => `<br><small class="muted ltr">${esc(p.receipt_ref)} · ${sar(p.amount)}</small>`).join("")}</td>
+        <td class="acts">${open && can(me, "receipts.create") ? `<button class="btn sec sm" data-pay="${i.id}">استلام</button>` : ""}</td></tr>`; }).join("")}
       </tbody></table>
     </div>
     <footer>${can(me, "pm.manage") && l.status === "active" ? '<button class="btn danger" id="end" type="button">إنهاء العقد</button>' : ""}<button class="btn sec" data-close type="button">إغلاق</button></footer>`, (d) => {
     $$("[data-pay]", d).forEach((b) => b.addEventListener("click", () => collect(l, l.inst.find((i) => i.id === b.dataset.pay))));
-    $("#end", d)?.addEventListener("click", async (e) => {
-      const B = e.currentTarget;
-      busy(B, true);
-      try { await store.pm.update("pm_leases", l.id, { status: daysBetween(today, l.end_date) <= 0 ? "ended" : "terminated" }); dlg.close(); toast("تم إنهاء العقد"); dispatchEvent(new HashChangeEvent("hashchange")); }
-      catch (x) { toast(errText(x), true); busy(B, false); }
-    });
+    $("#end", d)?.addEventListener("click", () => endLeaseDialog(l));
   });
   dlg.style.maxWidth = "680px";
   dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
+}
+
+/** إنهاء العقد: تأكيد + سبب من القائمة + تفاصيل + تاريخ، والمتأخرات تبقى ظاهرة */
+function endLeaseDialog(l) {
+  const today = riyadhToday();
+  const arrears = l.inst.filter((i) => remainOf(i) > 0.009 && i.due_date <= today);
+  const later = l.inst.filter((i) => remainOf(i) > 0.009 && i.due_date > today);
+  modal(`<header><h3>إنهاء عقد ${esc(l.unit_label)}</h3></header>
+    <div class="db">
+      <div class="alert warn">بعد الإنهاء لا يمكن إرجاع العقد سارياً.${arrears.length ? ` <b>${arrears.length} دفعة متأخرة بمبلغ ${sar(arrears.reduce((s, i) => s + remainOf(i), 0))} ر.س تبقى ظاهرة كمتأخرات</b> حتى تُحصَّل.` : ""}${later.length ? ` والدفعات التي تستحق بعد تاريخ الإنهاء (${later.length}) تسقط.` : ""}</div>
+      <label class="field"><span>تاريخ الإنهاء</span><input class="in ltr" type="date" id="ed" value="${today}" style="text-align:right"></label>
+      ${reasonFields("lease.end", "سبب إنهاء العقد")}
+      <label class="chk"><input type="checkbox" id="ok"> أؤكد إنهاء هذا العقد</label>
+      <div class="alert err" id="rsErr" hidden></div>
+    </div>
+    <footer><button class="btn danger" id="go" type="button">إنهاء العقد</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
+    $("#go", d).addEventListener("click", async (e) => {
+      const B = e.currentTarget, r = readReason(d), err = $("#rsErr", d), ed = $("#ed", d).value;
+      const p = r.error || (!ed ? "اختر تاريخ الإنهاء" : !$("#ok", d).checked ? "ضع علامة التأكيد" : null);
+      if (p) { err.textContent = p; err.hidden = false; return; }
+      busy(B, true);
+      try {
+        await store.pm.update("pm_leases", l.id, { status: ed >= l.end_date ? "ended" : "terminated", ended_at: ed, end_reason: r.full });
+        dlg.close(); toast("تم إنهاء العقد"); dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (x) { err.textContent = errText(x); err.hidden = false; busy(B, false); }
+    });
+  });
 }
 
 /* ================================================================== */
@@ -161,7 +198,7 @@ async function viewDues(me) {
   setHead("إدارة الأملاك", "الدفعات");
   const today = riyadhToday();
   const { leases } = await loadAll();
-  const rows = leases.filter((l) => l.status === "active").flatMap((l) => l.inst.filter((i) => !i.paid_at).map((i) => ({ l, i })))
+  const rows = leases.flatMap((l) => l.inst.filter((i) => isOpen(l, i)).map((i) => ({ l, i })))
     .sort((a, b) => a.i.due_date.localeCompare(b.i.due_date));
   view.innerHTML = `${tabs("pm-dues")}
     <div class="tools"><select class="in" id="w"><option value="60">المتأخرة والمستحقة خلال شهرين</option><option value="0">المتأخرة فقط</option><option value="9999">كل الدفعات غير المدفوعة</option></select><div class="sp"></div><span class="muted" id="sum" style="font-size:13.5px"></span></div>
@@ -169,14 +206,14 @@ async function viewDues(me) {
   const draw = () => {
     const w = Number($("#w").value);
     const f = rows.filter(({ i }) => daysBetween(today, i.due_date) <= w);
-    $("#sum").innerHTML = `${f.length} دفعة · <b class="ltr">${sar(f.reduce((s, { i }) => s + Number(i.amount), 0))}</b> ر.س`;
+    $("#sum").innerHTML = `${f.length} دفعة · <b class="ltr">${sar(f.reduce((s, { i }) => s + remainOf(i), 0))}</b> ر.س`;
     $("#list").innerHTML = !f.length ? '<div class="empty"><b>لا توجد دفعات في هذه الفترة</b>كل الدفعات محصّلة.</div>' :
       `<div class="scroll"><table class="t"><thead><tr><th>الاستحقاق</th><th>العقار / الوحدة</th><th>المستأجر</th><th class="hide-m">الجوال</th><th class="amt">المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${f.map(({ l, i }) => { const d = daysBetween(today, i.due_date); return `<tr data-l="${l.id}" data-i="${i.id}">
-        <td class="num">${fmtDate(i.due_date)}</td><td>${esc(l.unit_label)} <small class="muted">(${i.seq} من ${l.inst.length})</small></td><td>${esc(l.tenant?.full_name)}</td>
-        <td class="hide-m ltr num" style="text-align:right">${l.tenant?.phone ? localPhone(l.tenant.phone) : ""}</td><td class="amt ltr">${sar(i.amount)}</td>
+        <td class="num">${fmtDate(i.due_date)}</td><td>${esc(l.unit_label)} <small class="muted">(${i.seq} من ${l.inst.length})</small>${l.status !== "active" ? ' <span class="tag">عقد منتهٍ</span>' : ""}</td><td>${esc(l.tenant?.full_name)}</td>
+        <td class="hide-m ltr num" style="text-align:right">${l.tenant?.phone ? localPhone(l.tenant.phone) : ""}</td><td class="amt ltr">${sar(remainOf(i))}${paidAmt(i) ? `<br><small class="muted">من ${sar(i.amount)}</small>` : ""}</td>
         <td>${d < 0 ? `<span class="tag no">متأخرة ${-d} يوم</span>` : d === 0 ? '<span class="tag cu">اليوم</span>' : `<span class="tag">بعد ${d} يوم</span>`}</td>
-        <td class="acts">${l.tenant?.phone ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${esc(l.tenant.phone)}?text=${encodeURIComponent(`السلام عليكم ${l.tenant.full_name}، نذكّركم بدفعة الإيجار المستحقة بتاريخ ${fmtDate(i.due_date)} بمبلغ ${sar(i.amount)} ريال عن ${l.unit_label}. شركة هجف العقارية`)}">تذكير واتساب</a>` : ""}${can(me, "receipts.create") ? '<button class="btn sec sm" data-pay>استلام</button>' : ""}</td></tr>`; }).join("")}
+        <td class="acts">${l.tenant?.phone ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${esc(l.tenant.phone)}?text=${encodeURIComponent(`السلام عليكم ${l.tenant.full_name}، نذكّركم بدفعة الإيجار المستحقة بتاريخ ${fmtDate(i.due_date)} بمبلغ ${sar(remainOf(i))} ريال عن ${l.unit_label}. شركة هجف العقارية`)}">تذكير واتساب</a>` : ""}${can(me, "receipts.create") ? '<button class="btn sec sm" data-pay>استلام</button>' : ""}</td></tr>`; }).join("")}
       </tbody></table></div>`;
     $$("[data-pay]", view).forEach((b) => b.addEventListener("click", () => {
       const tr = b.closest("tr"); const { l, i } = rows.find((r) => r.i.id === tr.dataset.i); collect(l, i);
@@ -307,8 +344,9 @@ async function viewStatement(me) {
         <label class="field"><span>إلى</span><input class="in ltr" type="date" name="to" value="${today}" style="text-align:right"></label></div>
       </fieldset>
       ${can(me, "pm.manage") ? `<fieldset><legend>مصروف على عقار المالك <em class="muted" style="font-weight:400">(يُخصم من الكشف)</em></legend>
-        <div class="row c2"><label class="field"><span>البيان</span><input class="in" name="exp_desc" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
-        <label class="field"><span>المبلغ</span><input class="in ltr" name="exp_amt" inputmode="decimal" style="text-align:right"></label></div>
+        <label class="field"><span>البيان</span><input class="in" name="exp_desc" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
+        <div class="row c2"><label class="field"><span>المبلغ</span><input class="in ltr" name="exp_amt" inputmode="decimal" style="text-align:right"></label>
+        <label class="field"><span>تاريخ المصروف</span><input class="in ltr" type="date" name="exp_date" value="${today}" style="text-align:right"></label></div>
         <div><button class="btn sec sm" type="button" id="addExp">إضافة المصروف</button></div></fieldset>` : ""}
       <div class="foot"><button class="btn" type="button" id="dl">${icon("dl")}تنزيل الكشف PDF</button></div>
     </form></section>
@@ -318,11 +356,11 @@ async function viewStatement(me) {
   const compute = () => {
     const o = data.O[f.owner.value]; if (!o) return null;
     const from = f.from.value, to = f.to.value;
-    const lines = data.leases.filter((l) => l.owner_id === o.id).flatMap((l) => l.inst.filter((i) => i.paid_at && i.paid_at >= from && i.paid_at <= to)
-      .map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: i.paid_at, ref: i.receipt_ref || "", amount: Number(i.amount) })))
+    const lines = data.leases.filter((l) => l.owner_id === o.id).flatMap((l) => l.inst.flatMap((i) => paysOf(i).filter((p) => p.paid_on >= from && p.paid_on <= to)
+      .map((p) => ({ unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: p.paid_on, ref: p.receipt_ref || "", amount: Number(p.amount) }))))
       .sort((a, b) => a.paid.localeCompare(b.paid));
     const expenses = data.expenses.filter((x) => x.owner_id === o.id && x.spent_on >= from && x.spent_on <= to);
-    const pending = data.leases.filter((l) => l.owner_id === o.id && l.status === "active").flatMap((l) => l.inst.filter((i) => !i.paid_at && i.due_date <= to).map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name, due: i.due_date, amount: Number(i.amount) })));
+    const pending = data.leases.filter((l) => l.owner_id === o.id).flatMap((l) => l.inst.filter((i) => isOpen(l, i) && i.due_date <= to).map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name, due: i.due_date, amount: remainOf(i) })));
     return { owner: o, from, to, lines, expenses, pending, issued: today };
   };
   const draw = () => {
@@ -335,9 +373,9 @@ async function viewStatement(me) {
   $("#addExp")?.addEventListener("click", async (e) => {
       const B = e.currentTarget;
     const amt = Number(String(f.exp_amt.value).replace(/[,\s]/g, ""));
-    if (!f.owner.value || !f.exp_desc.value.trim() || !(amt > 0)) return toast("اختر المالك واكتب البيان والمبلغ", true);
+    if (!f.owner.value || !f.exp_desc.value.trim() || !(amt > 0) || !f.exp_date.value) return toast("اختر المالك واكتب البيان والمبلغ والتاريخ", true);
     busy(B, true);
-    try { const r = await store.pm.insert("pm_owner_expenses", { owner_id: f.owner.value, spent_on: f.to.value, description: f.exp_desc.value.trim(), amount: amt }); data.expenses.push(r); f.exp_desc.value = f.exp_amt.value = ""; draw(); toast("أُضيف المصروف"); }
+    try { const r = await store.pm.insert("pm_owner_expenses", { owner_id: f.owner.value, spent_on: f.exp_date.value, description: f.exp_desc.value.trim(), amount: amt }); data.expenses.push(r); f.exp_desc.value = f.exp_amt.value = ""; draw(); toast("أُضيف المصروف"); }
     catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
   $("#dl").addEventListener("click", async (e) => {

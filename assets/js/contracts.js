@@ -8,6 +8,7 @@ import { isoAddDays, isoAddMonths } from "./tpl/common.js";
 import { daysBetween } from "./pm.js";
 import { pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
+import { voidDialog, trashDocDialog } from "./trash.js";
 import development from "./tpl/development.js";
 import brokerage from "./tpl/brokerage.js";
 import pmContract from "./tpl/pm-contract.js";
@@ -127,7 +128,7 @@ async function viewArchive(me) {
           ${r.signed_at && r.signed_name ? '<button class="btn ghost sm" data-act="signed">الموقّعة</button>' : ""}
           ${!r.signed_at && r.status !== "void" && can(me, "contracts.create") ? (r.esign?.status === "signed" ? '<button class="btn sm" data-act="finalize">اعتماد الموقّعة</button>'
             : `<button class="btn sec sm" data-act="esign">${r.esign?.status === "pending" ? "رابط جديد" : "توقيع إلكتروني"}</button><button class="btn ghost sm" data-act="upload">رفع الموقّعة</button>`) : ""}
-          ${r.status !== "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="void">إلغاء</button>' : ""}</td></tr>`).join("")}
+          ${r.status !== "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="void">إلغاء</button>' : ""}${r.status === "void" && can(me, "receipts.void") ? '<button class="btn ghost sm" data-act="trash">حذف</button>' : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     $$("[data-act]", view).forEach((b) => b.addEventListener("click", () => act(me, b, f.find((r) => r.id === b.closest("tr").dataset.id))));
   };
@@ -260,16 +261,9 @@ async function act(me, b, row) {
       });
     });
   } else if (b.dataset.act === "void") {
-    modal(`<header><h3>إلغاء ${esc(row.ref_no)}</h3></header>
-      <div class="db"><div class="alert warn">الإلغاء نهائي، ويبقى المستند في الأرشيف بختم "ملغى".</div>
-      <label class="field"><span>السبب</span><textarea class="in" id="vr" maxlength="300"></textarea></label><div class="alert err" id="ve" hidden></div></div>
-      <footer><button class="btn danger" id="vgo" type="button">تأكيد الإلغاء</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
-      $("#vgo", d).addEventListener("click", async (e) => {
-        const B = e.currentTarget; busy(B, true);
-        try { await store.voidDocument(row.id, $("#vr", d).value.trim()); dlg.close(); toast("تم الإلغاء"); reload(); }
-        catch (x) { $("#ve", d).textContent = errText(x); $("#ve", d).hidden = false; busy(B, false); }
-      });
-    });
+    voidDialog(row, reload);
+  } else if (b.dataset.act === "trash") {
+    trashDocDialog(row, reload);
   }
 }
 

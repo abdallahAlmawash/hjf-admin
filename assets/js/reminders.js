@@ -3,6 +3,7 @@ import { store, can, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { daysBetween, loadAll, leaseState } from "./pm.js";
 import { expiryOf, expiryTag, tplById } from "./contracts.js";
+import { deleteItemDialog } from "./trash.js";
 
 export const CATS = { fal: "رخصة فال", cr: "السجل التجاري", ad: "تصريح إعلان", gov: "اشتراك أو رخصة حكومية", other: "أخرى" };
 const T = "org_reminders";
@@ -33,13 +34,14 @@ async function viewReminders(me) {
     `<div class="scroll"><table class="t"><thead><tr><th>البند</th><th>النوع</th><th class="hide-m">الرقم</th><th>تاريخ الانتهاء</th><th class="hide-m">التنبيه قبل</th><th>الحالة</th><th></th></tr></thead><tbody>
     ${rows.map((r) => `<tr data-id="${r.id}"><td><b style="font-weight:600">${esc(r.title)}</b>${r.notes ? `<br><small class="muted">${esc(r.notes)}</small>` : ""}</td><td>${CATS[r.category] || ""}</td>
       <td class="hide-m ltr num" style="text-align:right">${esc(r.ref_no || "")}</td><td class="num">${r.expires_on ? fmtDate(r.expires_on) : "—"}</td>
-      <td class="hide-m num">${r.remind_days ?? 60} يوم</td><td>${r.s.tag}</td><td class="acts">${m ? '<button class="btn ghost sm" data-edit>تعديل</button>' : ""}</td></tr>`).join("")}
+      <td class="hide-m num">${r.remind_days ?? 60} يوم</td><td>${r.s.tag}</td><td class="acts">${m ? '<button class="btn ghost sm" data-edit>تعديل</button><button class="btn ghost sm" data-del>حذف</button>' : ""}</td></tr>`).join("")}
     </tbody></table></div>`}</section>
     ${await contractsPanel()}
     <p class="muted" style="font-size:13px;margin-top:12px">تظهر هذه التذكيرات في الصفحة الرئيسية لكل من يملك صلاحية إدارة الأملاك، قبل موعد الانتهاء بالمدة المحددة.</p>`;
   const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
   $("#add")?.addEventListener("click", () => editDialog(null, reload));
   $$("[data-edit]", view).forEach((b) => b.addEventListener("click", () => editDialog(rows.find((r) => r.id === b.closest("tr").dataset.id), reload)));
+  $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const r = rows.find((x) => x.id === b.closest("tr").dataset.id); deleteItemDialog(T, r.id, `التذكير: ${r.title}`, reload); }));
 }
 
 function editDialog(r, done) {
