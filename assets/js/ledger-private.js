@@ -26,7 +26,7 @@ async function viewGl(me) {
   const edit = can(me, "ledger.private");
   if (!edit && !can(me, "ledger.view")) return (location.hash = "#home");
   setHead("دفتر المدير المالي", edit ? "الحسابات" : "الحسابات · اطلاع فقط",
-    `${edit ? `<button class="btn" id="add">${icon("plus")}قيد جديد</button> <button class="btn sec" id="imp">استيراد Excel</button> ` : ""}<button class="btn sec" id="exp">${icon("dl")}تصدير Excel</button>`);
+    `${edit ? `<button class="btn" id="add">${icon("plus")}قيد جديد</button> <button class="btn sec" id="imp">استيراد Excel</button> ` : ""}<button class="btn sec" id="imps">سجل الاستيراد</button> ${edit ? `<button class="btn sec" id="exp">${icon("dl")}تصدير Excel</button>` : ""}`);
   const [list, set, fx] = await Promise.all([store.gl.list(), settings().catch(() => ({ classes: {} })), feeIndex().catch(() => ({ byRef: {}, byOwner: {} }))]);
   const clsOf = (g) => (g.category ? set.classes?.[g.category] || DEF_CLASS[g.category] : null);
   const rows = list.map((g) => {
@@ -94,7 +94,8 @@ async function viewGl(me) {
   ["from", "to", "fs", "fc", "fv", "q"].forEach((id) => $("#" + id).addEventListener("input", draw));
   $("#add")?.addEventListener("click", () => entryDialog(null, set));
   $("#imp")?.addEventListener("click", () => importDialog(rows));
-  $("#exp").addEventListener("click", async (e) => {
+  $("#imps").addEventListener("click", () => importsDialog(list, edit));
+  $("#exp")?.addEventListener("click", async (e) => {
     const B = e.currentTarget; busy(B, true);
     try { await exportXlsx(rows, $("#from").value || first, $("#to").value || today, $("#fv").checked); } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
@@ -137,18 +138,23 @@ function entryDialog(r, set) {
 }
 
 /* ---------- الاستيراد ---------- */
+// t: نوع العمود المطلوب (amount رقم، text نص، date تاريخ). الترتيب مهم: الأعمدة الرقمية تُحجز أولاً
 const FIELDS = [
-  ["entry_date", "التاريخ", /تاريخ|date/i],
-  ["ref", "المرجع / رقم السند", /مرجع|رقم|سند|ref|no\.?$/i],
-  ["name", "الاسم", /اسم|الطرف|العميل|المستفيد|name/i],
-  ["description", "البيان", /بيان|وصف|تفاصيل|description|details/i],
-  ["debit", "مدين", /مدين|debit|وارد|إيداع|ايداع/i],
-  ["credit", "دائن", /دائن|credit|صادر|سحب|مصروف/i],
-  ["amount", "مبلغ واحد (موجب وارد، سالب صادر)", /^المبلغ$|amount/i],
-  ["note", "الملاحظة", /ملاحظ|note/i],
-  ["reason", "السبب", /سبب|reason/i],
-  ["category", "النوع", /نوع|تصنيف|category/i],
+  ["entry_date", "التاريخ", /تاريخ|date|day/i, "date"],
+  ["debit", "مدين (داخل)", /مدين|debit|وارد|إيداع|ايداع|إيراد|ايراد|تحصيل|مقبوض|قبض|collection|income|receipts?$|received|deposit|cash\s*in|money\s*in|^in$/i, "amount"],
+  ["credit", "دائن (خارج)", /دائن|credit|صادر|سحب|مصروف|مصاريف|مدفوع|صرف|expense|expenditure|^payments?$|paid|withdraw|cash\s*out|money\s*out|^out$/i, "amount"],
+  ["amount", "مبلغ واحد (موجب داخل، سالب خارج)", /^المبلغ$|^مبلغ$|^amount$|^value$/i, "amount"],
+  ["balance", "الرصيد في الملف (للمطابقة فقط)", /رصيد|balance/i, "amount"],
+  ["ref", "المرجع / رقم السند", /مرجع|رقم السند|رقم العملية|ref|voucher|invoice/i, "text"],
+  ["description", "البيان", /بيان|وصف|تفاصيل|description|details|particulars|narration|memo|expense|مصروف|مصاريف/i, "text"],
+  ["name", "الاسم", /اسم|الطرف|العميل|المستفيد|name|party|customer|client|payee/i, "text"],
+  ["note", "الملاحظة", /ملاحظ|note|remark|comment/i, "text"],
+  ["reason", "السبب", /سبب|reason|purpose/i, "text"],
+  ["category", "النوع", /نوع|تصنيف|category|type|class/i, "text"],
 ];
+const AMT = new Set(["debit", "credit", "amount", "balance"]);
+const isNum = (c) => typeof c === "number" || (/^[\s(\-]*[\d٠-٩۰-۹][\d٠-٩۰-۹,٬.\s]*\)?\s*(ر\.?س|SAR|ريال)?$/i.test(String(c ?? "").trim()) && String(c).trim() !== "");
+const blank = (c) => c == null || String(c).trim() === "" || /^(-|—|n\/?a|null)$/i.test(String(c).trim());
 function toISO(v) {
   if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   if (typeof v === "number" && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10);
@@ -179,11 +185,11 @@ function importDialog(existing) {
       <div class="alert err" id="ie" hidden></div>
     </div>
     <footer><button class="btn" id="igo" type="button" disabled>استيراد</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
-    let sheets = [], data = [], hdr = 0, parsed = [];
+    let sheets = [], data = [], hdr = 0, parsed = [], srcFile = null;
     const ie = $("#ie", d), err = (m) => { ie.textContent = m; ie.hidden = !m; };
     $("#ifile", d).addEventListener("change", async (e) => {
       const file = e.target.files[0]; if (!file) return;
-      err("");
+      err(""); srcFile = file;
       try {
         if (/\.csv$/i.test(file.name)) sheets = [{ sheet: "CSV", data: parseCsv(await file.text()) }];
         else if (/\.xls$/i.test(file.name)) throw new Error("صيغة ‎.xls‎ القديمة غير مدعومة. افتح الملف في Excel واحفظه باسم ‎.xlsx‎ ثم ارفعه.");
@@ -196,8 +202,19 @@ function importDialog(existing) {
       data = (sheets[si].data || []).map((r) => r.map((c) => (c == null ? "" : c)));
       hdr = Math.max(0, data.findIndex((r) => r.filter((c) => String(c).trim()).length >= 3));
       const H = data[hdr] || [];
-      const guess = Object.fromEntries(FIELDS.map(([k, , re]) => [k, H.findIndex((h) => re.test(String(h).trim()))]));
+      // نوع كل عمود من محتواه: رقمي، نصي، أو مختلط (مثل عمود مصروفات فيه مبالغ وأوصاف)
+      const body = data.slice(hdr + 1, hdr + 400);
+      const kind = H.map((_, i) => { const v = body.map((r) => r[i]).filter((c) => !blank(c)); if (!v.length) return "empty"; const n = v.filter((c) => isNum(c) || c instanceof Date).length / v.length; return n >= 0.8 ? "num" : n >= 0.15 ? "mixed" : "text"; });
+      const used = new Set(), guess = {};
+      for (const [k, , re, t] of FIELDS) {
+        const ok = (i) => !used.has(i) && re.test(String(H[i] ?? "").trim()) && (t === "date" ? true : t === "amount" ? kind[i] === "num" || kind[i] === "mixed" : kind[i] === "text" || kind[i] === "mixed");
+        guess[k] = H.findIndex((_, i) => ok(i));
+        if (guess[k] >= 0 && t !== "text") used.add(guess[k]);
+        else if (guess[k] >= 0 && kind[guess[k]] !== "mixed") used.add(guess[k]);
+      }
       if (guess.amount >= 0 && (guess.debit >= 0 || guess.credit >= 0)) guess.amount = -1;
+      // عمود مختلط اختير مبلغاً: نصوصه تُستعمل بياناً إن لم يوجد عمود بيان
+      if (guess.description >= 0 && [guess.debit, guess.credit].includes(guess.description)) guess.description = -1;
       const opt = (k) => `<option value="-1">— لا يوجد —</option>${H.map((h, i) => `<option value="${i}"${guess[k] === i ? " selected" : ""}>${esc(String(h || `عمود ${i + 1}`))}</option>`).join("")}`;
       $("#imap", d).innerHTML = `
         ${sheets.length > 1 ? `<label class="field"><span>الورقة</span><select class="in" id="isheet">${sheets.map((s, i) => `<option value="${i}"${i === si ? " selected" : ""}>${esc(s.sheet)}</option>`).join("")}</select></label>` : ""}
@@ -212,6 +229,12 @@ function importDialog(existing) {
     const preview = () => {
       const col = Object.fromEntries($$("[data-f]", d).map((s) => [s.dataset.f, Number(s.value)]));
       const get = (r, k) => (col[k] >= 0 ? r[col[k]] : "");
+      // حماية من ربط خاطئ: العمود الواحد لا يكون مدين ودائن، ولا مبلغاً ونصاً
+      const amtCols = ["debit", "credit", "amount"].filter((k) => col[k] >= 0).map((k) => col[k]);
+      const clash = new Set(amtCols).size !== amtCols.length ? "اخترت نفس العمود لأكثر من خانة مبلغ (مدين ودائن). كل خانة لها عمود مختلف."
+        : ["ref", "name", "note", "reason", "category"].some((k) => col[k] >= 0 && amtCols.includes(col[k])) ? "اخترت عمود المبلغ لخانة نصية (الاسم أو المرجع...). اختر لها عموداً آخر أو «لا يوجد»."
+        : col.entry_date < 0 ? "اختر عمود التاريخ" : !amtCols.length ? "اختر عمود المبلغ: مدين أو دائن أو مبلغ واحد" : null;
+      if (clash) { parsed = []; $("#iprev", d).innerHTML = `<div class="alert err" style="font-size:13.5px">${clash}</div>`; $("#igo", d).disabled = true; return; }
       const H = data[hdr] || [];
       const seen = new Set(existing.map((g) => `${g.entry_date}|${r2(g.debit)}|${r2(g.credit)}|${(g.description || g.name || "").trim()}`));
       let bad = 0, dup = 0;
@@ -219,22 +242,36 @@ function importDialog(existing) {
       for (const r of data.slice(hdr + 1)) {
         if (!r.some((c) => String(c).trim())) continue;
         const date = toISO(get(r, "entry_date"));
-        let debit = num(get(r, "debit")), credit = num(get(r, "credit"));
-        if (col.amount >= 0) { const a = num(get(r, "amount")); if (a > 0) debit = a; else credit = -a; }
+        // خلية نصية في عمود مبلغ (عمود مختلط): تُعامل بياناً لا مبلغاً
+        const txt = [];
+        const amt = (k) => { const c = get(r, k); if (blank(c)) return 0; if (isNum(c)) return num(c); txt.push(String(c).trim()); return 0; };
+        let debit = amt("debit"), credit = amt("credit");
+        if (col.amount >= 0) { const a = amt("amount"); if (a > 0) debit = a; else credit = -a; }
         if (debit < 0) { credit += -debit; debit = 0; } if (credit < 0) { debit += -credit; credit = 0; }
         debit = r2(debit); credit = r2(credit);
         if (!date || !(debit || credit)) { bad++; continue; }
         const g = { entry_date: date, ref: String(get(r, "ref") || "").trim().slice(0, 60) || null, name: String(get(r, "name") || "").trim().slice(0, 200) || null,
-          description: String(get(r, "description") || "").trim().slice(0, 500) || null, note: String(get(r, "note") || "").trim().slice(0, 1000) || null,
+          description: (blank(get(r, "description")) ? txt.join(" · ") : String(get(r, "description")).trim()).slice(0, 500) || null, note: String(get(r, "note") || "").trim().slice(0, 1000) || null,
           reason: String(get(r, "reason") || "").trim().slice(0, 500) || null, category: String(get(r, "category") || "").trim().slice(0, 60) || null, debit, credit,
           extra: { cols: Object.fromEntries(H.map((h, i) => [String(h || `عمود ${i + 1}`), r[i] instanceof Date ? toISO(r[i]) : r[i]]).filter(([, v]) => v !== "" && v != null)) } };
         const key = `${g.entry_date}|${debit}|${credit}|${(g.description || g.name || "").trim()}`;
         if (seen.has(key)) { dup++; continue; }
         seen.add(key); parsed.push(g);
+        if (col.balance >= 0 && !blank(get(r, "balance"))) g._bal = num(get(r, "balance"));
       }
+      // مطابقة الرصيد مع عمود الرصيد في الملف: يكشف صفوفاً لم تُقرأ أو أعمدة مربوطة خطأ
+      let balNote = "";
+      if (col.balance >= 0 && parsed.length) {
+        const ordered = [...parsed];
+        let run = ordered[0]._bal != null ? r2(ordered[0]._bal - ordered[0].debit + ordered[0].credit) : 0, miss = 0;
+        ordered.forEach((g) => { run = r2(run + g.debit - g.credit); if (g._bal != null && Math.abs(run - g._bal) > 0.05) { miss++; run = g._bal; } });
+        balNote = miss ? `<div class="alert warn" style="font-size:13px">رصيد ${miss} صف لا يطابق عمود الرصيد في الملف. غالباً فيه صفوف لم تُقرأ (مثل مصروفات في عمود آخر) أو عمود مربوط خطأ. راجع الربط قبل الاستيراد.</div>`
+          : '<div class="alert ok" style="font-size:13px">الرصيد يطابق عمود الرصيد في الملف في كل الصفوف.</div>';
+      }
+      parsed.forEach((g) => delete g._bal);
       const tD = r2(parsed.reduce((a, g) => a + g.debit, 0)), tC = r2(parsed.reduce((a, g) => a + g.credit, 0));
       const dates = parsed.map((g) => g.entry_date).sort();
-      $("#iprev", d).innerHTML = `<div class="alert ${parsed.length ? "" : "err"}" style="font-size:13.5px"><b>${parsed.length}</b> قيد جاهز للاستيراد${dates.length ? ` من ${fmtDate(dates[0])} إلى ${fmtDate(dates.at(-1))}` : ""} · مدين <b class="ltr">${sar(tD)}</b> · دائن <b class="ltr">${sar(tC)}</b>${dup ? ` · ${dup} مكرر سيُتخطى` : ""}${bad ? ` · ${bad} صف بدون تاريخ أو مبلغ سيُتخطى` : ""}</div>
+      $("#iprev", d).innerHTML = balNote + `<div class="alert ${parsed.length ? "" : "err"}" style="font-size:13.5px"><b>${parsed.length}</b> قيد جاهز للاستيراد${dates.length ? ` من ${fmtDate(dates[0])} إلى ${fmtDate(dates.at(-1))}` : ""} · مدين <b class="ltr">${sar(tD)}</b> · دائن <b class="ltr">${sar(tC)}</b>${dup ? ` · ${dup} مكرر سيُتخطى` : ""}${bad ? ` · ${bad} صف بدون تاريخ أو مبلغ سيُتخطى` : ""}</div>
         ${parsed.length ? `<div class="scroll" style="max-height:260px"><table class="t"><thead><tr><th>التاريخ</th><th>الاسم</th><th>البيان</th><th class="amt">مدين</th><th class="amt">دائن</th></tr></thead><tbody>
         ${parsed.slice(0, 12).map((g) => `<tr><td class="num">${fmtDate(g.entry_date)}</td><td>${esc(g.name || "")}</td><td>${esc(g.description || "")}</td><td class="amt ltr">${g.debit ? sar(g.debit) : ""}</td><td class="amt ltr">${g.credit ? sar(g.credit) : ""}</td></tr>`).join("")}
         </tbody></table></div>${parsed.length > 12 ? `<p class="muted" style="font-size:12px;margin:4px 0 0">أول ١٢ قيداً للمعاينة فقط.</p>` : ""}` : ""}`;
@@ -243,9 +280,37 @@ function importDialog(existing) {
     $("#igo", d).addEventListener("click", async (e) => {
       const B = e.currentTarget; busy(B, true, "جارٍ الحفظ");
       const batch = `${riyadhToday()}-${Math.random().toString(36).slice(2, 7)}`;
-      try { await store.gl.insertMany(parsed.map((g) => ({ ...g, batch }))); dlg.close(); toast(`استُورد ${parsed.length} قيد`); reload(); }
+      try {
+        await store.gl.insertMany(parsed.map((g) => ({ ...g, batch })));
+        const mapping = Object.fromEntries($$("[data-f]", d).map((x) => [x.dataset.f, x.value >= 0 ? String((data[hdr] || [])[Number(x.value)] ?? "") : null]));
+        await store.gl.saveImport({ batch, file: srcFile, sheet: sheets.length > 1 ? $("#isheet", d)?.selectedOptions[0]?.text : null, mapping, rows: parsed.length,
+          debit: r2(parsed.reduce((a, g) => a + g.debit, 0)), credit: r2(parsed.reduce((a, g) => a + g.credit, 0)) }).catch((x) => toast("استُوردت القيود، لكن تعذّر حفظ الملف الأصلي: " + errText(x), true));
+        dlg.close(); toast(`استُورد ${parsed.length} قيد، وحُفظ الملف الأصلي`); reload();
+      }
       catch (x) { err(errText(x)); busy(B, false); }
     });
+  });
+  dlg.style.maxWidth = "760px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
+}
+
+/* ---------- سجل الاستيراد: الملف الأصلي كما رُفع، وحذف استيراد كامل ---------- */
+async function importsDialog(list, edit) {
+  const saved = await store.gl.imports().catch(() => []);
+  const byBatch = {};
+  list.filter((g) => g.batch && !g.src_ref).forEach((g) => { const b = (byBatch[g.batch] ||= { n: 0, d: 0, c: 0, live: 0 }); b.n++; if (!g.voided) { b.live++; b.d += Number(g.debit || 0); b.c += Number(g.credit || 0); } });
+  const rows = [...saved.map((x) => ({ ...x, cur: byBatch[x.batch] })), ...Object.keys(byBatch).filter((b) => !saved.some((x) => x.batch === b)).map((b) => ({ batch: b, legacy: true, cur: byBatch[b] }))]
+    .sort((a, b) => String(b.created_at || b.batch).localeCompare(String(a.created_at || a.batch)));
+  modal(`<header><h3>سجل الاستيراد</h3></header><div class="db">
+    ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>التاريخ</th><th>الملف</th><th class="amt">قيود</th><th class="amt">مدين</th><th class="amt">دائن</th><th></th></tr></thead><tbody>
+    ${rows.map((x) => `<tr data-b="${esc(x.batch)}"><td class="num">${fmtDate(x.batch.slice(0, 10))}</td><td>${x.file_name ? esc(x.file_name) : `<span class="muted">${x.legacy ? "قبل حفظ الملفات الأصلية" : "بدون ملف"}</span>`}</td>
+      <td class="amt num">${x.cur?.live ?? 0}</td><td class="amt ltr">${sar(x.cur?.d || 0)}</td><td class="amt ltr">${sar(x.cur?.c || 0)}</td>
+      <td class="acts">${x.file_path && edit ? `<button class="btn sec sm" data-dl>${icon("dl")}الملف الأصلي</button>` : ""}${edit && x.cur?.n ? '<button class="btn ghost sm" data-delb>حذف القيود</button>' : ""}</td></tr>`).join("")}
+    </tbody></table></div>` : '<div class="empty">لا يوجد استيراد بعد</div>'}
+    <p class="muted" style="font-size:12.5px;margin:0">من الآن يُحفظ ملف Excel الأصلي مع كل استيراد كما هو. حذف القيود يُرجع الدفتر كما كان قبل الاستيراد، وكل قيد يُنقل إلى سلة المحذوفات.</p>
+    </div><footer><button class="btn sec" data-close type="button">إغلاق</button></footer>`, (d) => {
+    const of = (b) => rows.find((x) => x.batch === b.closest("tr").dataset.b);
+    $$("[data-dl]", d).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.gl.importUrl(of(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
+    $$("[data-delb]", d).forEach((b) => b.addEventListener("click", () => { const x = of(b); deleteItemDialog("gl_entries", null, `${x.cur.n} قيد من استيراد ${fmtDate(x.batch.slice(0, 10))}`, () => dispatchEvent(new HashChangeEvent("hashchange")), (r) => store.gl.deleteBatch(x.batch, r.code, r.text)); }));
   });
   dlg.style.maxWidth = "760px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
 }

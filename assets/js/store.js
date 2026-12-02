@@ -424,6 +424,21 @@ function demoStore() {
         db.gl.push(...out); audit(db, "gl.insert", "دفتر المدير المالي"); save(db); return out;
       },
       async insert(row) { return (await this.insertMany([row]))[0]; },
+      async saveImport(m) {
+        const u = need("ledger.private"); const db = load(); const ext = /\.csv$/i.test(m.file?.name || "") ? "csv" : "xlsx";
+        if (m.file) (window.__glFiles ||= {})[m.batch] = URL.createObjectURL(m.file);
+        (db.gl_imports ||= []).unshift({ batch: m.batch, file_path: m.file ? `glimport/${m.batch}.${ext}` : null, file_name: m.file?.name || null, sheet: m.sheet, mapping: m.mapping, rows: m.rows, debit: m.debit, credit: m.credit, created_by: u.id, created_at: new Date().toISOString() });
+        save(db);
+      },
+      async imports() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_imports || [])]; },
+      async importUrl(row) { return window.__glFiles?.[row.batch] || null; },
+      async deleteBatch(batch, code, reason) {
+        const u = need("ledger.private"); if (!code || (reason || "").trim().length < 3) throw new AppError("bad", "اختر سبب الحذف واكتب التفاصيل");
+        const ids = (load().gl || []).filter((g) => g.batch === batch && !g.src_ref).map((g) => g.id);
+        if (!ids.length) throw new AppError("bad", "لا توجد قيود لهذا الاستيراد");
+        for (const id of ids) await demoDelete("gl_entries", id, code, reason);
+        return ids.length;
+      },
       async update(id, patch) {
         const u = need("ledger.private"); const db = load(); const r = (db.gl || []).find((x) => x.id === id);
         if (!r) throw new AppError("bad", "القيد غير موجود");
@@ -642,6 +657,22 @@ function supaStore() {
       },
       async insert(row) { return check(await sb.from("gl_entries").insert(row).select().single()); },
       async update(id, patch) { return check(await sb.from("gl_entries").update(patch).eq("id", id).select().single()); },
+      async saveImport(m) {
+        let file_path = null;
+        if (m.file) {
+          file_path = `glimport/${m.batch}.${/\.csv$/i.test(m.file.name) ? "csv" : "xlsx"}`;
+          check(await sb.storage.from("documents").upload(file_path, m.file, { contentType: m.file.type || "application/octet-stream", upsert: false }));
+        }
+        check(await sb.from("gl_imports").insert({ batch: m.batch, file_path, file_name: String(m.file?.name || "").slice(0, 200) || null, sheet: m.sheet || null, mapping: m.mapping || {}, rows: m.rows, debit: m.debit, credit: m.credit }));
+      },
+      async imports() { return check(await sb.from("gl_imports").select("*").order("created_at", { ascending: false })); },
+      async importUrl(row) {
+        if (!row.file_path) return null;
+        const { data, error } = await sb.storage.from("documents").createSignedUrl(row.file_path, 120, { download: row.file_name || true });
+        if (error) throw new AppError("bad", error.message);
+        return data.signedUrl;
+      },
+      async deleteBatch(batch, code, reason) { return check(await sb.rpc("delete_gl_batch", { p_batch: batch, p_code: code || "", p_reason: reason || "" })); },
       async remove(ids, code, reason) {
         for (const id of [].concat(ids)) check(await sb.rpc("delete_item", { p_table: "gl_entries", p_id: id, p_code: code || "", p_reason: reason || "" }));
       },
