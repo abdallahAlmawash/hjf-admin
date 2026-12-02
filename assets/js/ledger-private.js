@@ -336,15 +336,25 @@ async function importsDialog(list, edit) {
   const rows = [...saved.map((x) => ({ ...x, cur: byBatch[x.batch] })), ...Object.keys(byBatch).filter((b) => !saved.some((x) => x.batch === b)).map((b) => ({ batch: b, legacy: true, cur: byBatch[b] }))]
     .sort((a, b) => String(b.created_at || b.batch).localeCompare(String(a.created_at || a.batch)));
   modal(`<header><h3>سجل الاستيراد</h3></header><div class="db">
-    ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>التاريخ</th><th>الملف</th><th class="amt">قيود</th><th class="amt">مدين</th><th class="amt">دائن</th><th></th></tr></thead><tbody>
+    ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>التاريخ</th><th>الملف</th><th class="amt">حركات</th><th class="amt">المقبوضات</th><th class="amt">المدفوعات</th><th></th></tr></thead><tbody>
     ${rows.map((x) => `<tr data-b="${esc(x.batch)}"><td class="num">${fmtDate(x.batch.slice(0, 10))}</td><td>${x.file_name ? esc(x.file_name) : `<span class="muted">${x.legacy ? "قبل حفظ الملفات الأصلية" : "بدون ملف"}</span>`}</td>
       <td class="amt num">${x.cur?.live ?? 0}</td><td class="amt ltr">${sar(x.cur?.d || 0)}</td><td class="amt ltr">${sar(x.cur?.c || 0)}</td>
-      <td class="acts">${x.file_path && edit ? `<button class="btn sec sm" data-dl>${icon("dl")}الملف الأصلي</button>` : ""}${edit && x.cur?.n ? '<button class="btn ghost sm" data-delb>حذف القيود</button>' : ""}</td></tr>`).join("")}
+      <td class="acts">${x.file_path && edit ? `<button class="btn sec sm" data-dl>${icon("dl")}الملف الأصلي</button>` : ""}${!x.file_path && !x.legacy && edit ? '<button class="btn sec sm" data-att>إرفاق الملف الأصلي</button>' : ""}${edit && x.cur?.n ? '<button class="btn ghost sm" data-delb>حذف القيود</button>' : ""}</td></tr>`).join("")}
     </tbody></table></div>` : '<div class="empty">لا يوجد استيراد بعد</div>'}
     <p class="muted" style="font-size:12.5px;margin:0">من الآن يُحفظ ملف Excel الأصلي مع كل استيراد كما هو. حذف القيود يُرجع الدفتر كما كان قبل الاستيراد، وكل قيد يُنقل إلى سلة المحذوفات.</p>
     </div><footer><button class="btn sec" data-close type="button">إغلاق</button></footer>`, (d) => {
     const of = (b) => rows.find((x) => x.batch === b.closest("tr").dataset.b);
     $$("[data-dl]", d).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.gl.importUrl(of(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
+    $$("[data-att]", d).forEach((b) => b.addEventListener("click", () => {
+      const x = of(b), inp = Object.assign(document.createElement("input"), { type: "file", accept: ".xlsx,.csv" });
+      inp.addEventListener("change", async () => {
+        const f = inp.files[0]; if (!f) return;
+        if (f.size > 10 * 1024 * 1024) return toast("الملف أكبر من 10MB", true);
+        busy(b, true);
+        try { await store.gl.attachFile(x.batch, f); toast("أُرفق الملف الأصلي"); dlg.close(); importsDialog(list, edit); } catch (e) { toast(errText(e), true); busy(b, false); }
+      });
+      inp.click();
+    }));
     $$("[data-delb]", d).forEach((b) => b.addEventListener("click", () => { const x = of(b); deleteItemDialog("gl_entries", null, `${x.cur.n} قيد من استيراد ${fmtDate(x.batch.slice(0, 10))}`, () => dispatchEvent(new HashChangeEvent("hashchange")), (r) => store.gl.deleteBatch(x.batch, r.code, r.text)); }));
   });
   dlg.style.maxWidth = "760px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });

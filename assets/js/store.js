@@ -454,6 +454,12 @@ function demoStore() {
       },
       async imports() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_imports || [])]; },
       async importUrl(row) { return window.__glFiles?.[row.batch] || null; },
+      async attachFile(batch, file) {
+        need("ledger.private"); const db = load(); const x = (db.gl_imports || []).find((i) => i.batch === batch && !i.file_path);
+        if (!x) throw new AppError("bad", "هذا الاستيراد غير موجود أو له ملف أصلي مسبقاً");
+        (window.__glFiles ||= {})[batch] = URL.createObjectURL(file);
+        x.file_path = `glimport/${batch}.${/\.csv$/i.test(file.name) ? "csv" : "xlsx"}`; x.file_name = file.name; save(db);
+      },
       async deleteBatch(batch, code, reason) {
         const u = need("ledger.private"); if (!code || (reason || "").trim().length < 3) throw new AppError("bad", "اختر سبب الحذف واكتب التفاصيل");
         const ids = (load().gl || []).filter((g) => g.batch === batch && !g.src_ref).map((g) => g.id);
@@ -690,6 +696,11 @@ function supaStore() {
         check(await sb.from("gl_imports").insert({ batch: m.batch, file_path, file_name: String(m.file?.name || "").slice(0, 200) || null, sheet: m.sheet || null, mapping: m.mapping || {}, rows: m.rows, debit: m.debit, credit: m.credit }));
       },
       async imports() { return check(await sb.from("gl_imports").select("*").order("created_at", { ascending: false })); },
+      async attachFile(batch, file) {
+        const path = `glimport/${batch}.${/\.csv$/i.test(file.name) ? "csv" : "xlsx"}`;
+        check(await sb.storage.from("documents").upload(path, file, { contentType: file.type || "application/octet-stream", upsert: false }));
+        check(await sb.rpc("attach_gl_file", { p_batch: batch, p_name: String(file.name).slice(0, 200) }));
+      },
       async importUrl(row) {
         if (!row.file_path) return null;
         const { data, error } = await sb.storage.from("documents").createSignedUrl(row.file_path, 120, { download: row.file_name || true });
