@@ -1,5 +1,6 @@
 // المحاسبة الداخلية: دفتر واحد لكل وارد وصادر، وصدقة، وتقدير الزكاة والضرائب، وكشف حساب
 // دفاتر داخلية للإدارة فقط، وليست إقراراً رسمياً ولا فوترة إلكترونية.
+import { COMPANY } from "./config.js";
 import { store, can, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
@@ -360,7 +361,7 @@ function statementDoc(rows, set, from, to, today) {
     ...(chunks.length ? chunks : [{ t: "p", x: "لا توجد حركة في هذه الفترة." }]),
     ...(voided.length ? [{ t: "h", x: "ثالثاً: سندات ملغاة وقيود معكوسة (للعلم، خارج الأرصدة)" }, { t: "tbl", r: [["التاريخ", "المرجع", "البيان", "المبلغ"], ...voided.map((r) => [fmtDate(r.date), r.ref, r.cat + (r.voidReason ? " · " + r.voidReason : ""), sar(r.amount)])] }] : []),
     { t: "p", x: "كشف داخلي للإدارة مستخرج من سجلات هجف، ولا يُعد إقراراً زكوياً أو ضريبياً." },
-    { t: "tbl", r: [["أعدّه", "اعتمده"], ["", ""]] },
+    { t: "tbl", r: [["المحاسب", "اعتمده", "الختم"], [COMPANY.accountant || "", "", ""]] },
   ];
   const tpl = { id: "ledger", kind: "form", title: "كشف حساب الشركة", en: "COMPANY LEDGER STATEMENT", initials: [], groups: [], blocks, refLabel: "الفترة",
     micro: "كشف داخلي صدر من نظام هجف العقارية" };

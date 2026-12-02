@@ -22,6 +22,8 @@ export const COMPANY = {
   nationalAddress: "",
   poBox: "",
   postalCode: "",
+  // المحاسب المعتمد يظهر اسمه على السندات وكشوف الحساب
+  accountant: "نايف الصفيان",
 };
 
 export const ROLES = {

@@ -5,9 +5,9 @@ import { tafqeet } from "./tafqeet.js";
 export const METHODS = { cash: "نقداً", transfer: "تحويل بنكي", cheque: "شيك", card: "شبكة / مدى" };
 export const VOUCHER = {
   receipt: { title: "سند قبض", en: "RECEIPT VOUCHER", plural: "سندات القبض", party: "استلمنا من المكرم/ة", partyShort: "استلمنا من", partyEn: "Received from",
-    partyLegend: "المستلَم منه", perm: "receipts.create", list: "#receipts", create: "#receipt-new", prefix: "RCV", sigs: ["المستلم", "المحاسب"] },
+    partyLegend: "المستلَم منه", perm: "receipts.create", list: "#receipts", create: "#receipt-new", prefix: "RCV", sigs: [["المستلم عن الشركة", "issuer"], ["المحاسب", "acct"]] },
   payment: { title: "سند صرف", en: "PAYMENT VOUCHER", plural: "سندات الصرف", party: "صرفنا إلى المكرم/ة", partyShort: "صرفنا إلى", partyEn: "Paid to",
-    partyLegend: "المصروف له", perm: "payments.create", list: "#payments", create: "#payment-new", prefix: "PAY", sigs: ["المحاسب", "توقيع المستلم"] },
+    partyLegend: "المصروف له", perm: "payments.create", list: "#payments", create: "#payment-new", prefix: "PAY", sigs: [["المحاسب", "acct"], ["توقيع المستلم", ""]] },
 };
 export const PAY_PURPOSES = ["تحويل صافي إيجار لمالك", "صيانة", "مصروف تشغيلي", "عمولة موظف", "عمولة وسيط متعاون", "رواتب", "إعادة مبلغ تأمين", "أخرى"];
 export const PURPOSES = [
@@ -116,9 +116,8 @@ export function renderReceipt(doc, opt = {}) {
     ${methodDetail ? `<div class="ln" style="padding-top:0"><span class="v" style="border:0;font-size:3.3mm;color:#4a3a3c">${methodDetail}</span></div>` : ""}
 
     <footer class="ft">
-      <div class="sig">${V.sigs[0]}<small>${esc(doc.created_by_name || "")}</small></div>
-      <div class="sig">${V.sigs[1]}<small></small></div>
-      <div class="sig stamp">الختم</div>
+      ${V.sigs.map(([label, who]) => `<div class="sig">${label}<small>${esc(who === "issuer" ? doc.created_by_name || "" : who === "acct" ? COMPANY.accountant || "" : "")}</small></div>`).join("")}
+      <div class="sig stamp on"><img src="${base}img/stamp.png" alt="ختم الشركة"></div>
       <div class="qr">${qr}<small>امسح للتحقق<br>من صحة السند</small></div>
     </footer>
     <div class="micro">

@@ -139,3 +139,8 @@
 .doc .c-cert dt{color:#8a7768}
 .doc .c-cert dd{margin:0;font-weight:600}
 .doc .c-sigimg{display:block;height:11mm;max-width:100%;object-fit:contain}
+
+/* ختم الشركة */
+.doc .sig.stamp.on{border:0;width:27mm;height:27mm;background:none}
+.doc .sig.stamp.on img{width:27mm;height:27mm;object-fit:contain;mix-blend-mode:multiply}
+.doc .c-stamp{display:block;width:24mm;height:24mm;object-fit:contain;margin:0.5mm auto;mix-blend-mode:multiply}

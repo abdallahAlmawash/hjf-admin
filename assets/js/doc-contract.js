@@ -174,6 +174,17 @@ export async function renderContract(tpl, doc, opt = {}) {
   const v = values(tpl, doc);
   const items = pieces(tpl, v, opt.draft);
   if (opt.sigs?.cert) items.push(certPiece(tpl, doc, opt.sigs));
+  // ختم الشركة: في خانة هجف من صف "الختم"، أو تحت عمود "الختم" في جداول الاعتماد (لا يُختم المسودّة)
+  if (!opt.draft) {
+    const stamp = `<img class="c-stamp" style="width:24mm;height:24mm;object-fit:contain;display:block;margin:0.5mm auto;mix-blend-mode:multiply" src="${opt.base ?? "assets/"}img/stamp.png" alt="ختم الشركة">`;
+    items.forEach((el) => el.querySelectorAll?.("table").forEach((tb) => {
+      const rows = [...tb.querySelectorAll("tr")];
+      rows.forEach((tr) => { const c = tr.children; if (c.length >= 3 && /^الختم$/.test(c[0].textContent.trim())) c[1].innerHTML = stamp; });
+      const head = rows[0] ? [...rows[0].children] : [];
+      const col = head.findIndex((x) => /^الختم$/.test(x.textContent.trim()));
+      if (col > 0 || (col === 0 && head.length > 1)) rows.slice(1).forEach((tr) => { if (tr.children[col]) tr.children[col].innerHTML = stamp; });
+    }));
+  }
   // صور التوقيع في صف "التوقيع" من جدول التوقيعات
   if (opt.sigs) items.forEach((el) => el.querySelectorAll?.("tr").forEach((tr) => {
     const c = tr.children;
