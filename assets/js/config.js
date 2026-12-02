@@ -29,14 +29,14 @@ export const COMPANY = {
 export const ROLES = {
   owner: "المالك",
   admin: "مدير",
-  accountant: "محاسب",
+  accountant: "المدير المالي",
   agent: "موظف مبيعات وتأجير",
   viewer: "اطلاع فقط",
 };
 
 export const PERMS = {
   owner: ["staff.manage", "receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
-  admin: ["staff.manage", "receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
+  admin: ["receipts.create", "receipts.view_all", "receipts.void", "audit.view", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
   accountant: ["receipts.create", "receipts.view_all", "receipts.void", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
   agent: ["receipts.create", "pm.view", "contracts.create"],
   viewer: ["receipts.view_all", "pm.view"],

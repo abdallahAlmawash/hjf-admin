@@ -397,7 +397,7 @@ async function viewStaff() {
     </tbody></table></div></section>
     <section class="panel" style="margin-top:20px"><header><h2>ماذا يستطيع كل دور؟</h2></header>
       <div class="scroll"><table class="t"><thead><tr><th>الدور</th><th>إصدار سندات</th><th>رؤية كل السندات</th><th>إلغاء سند</th><th>إدارة الموظفين</th></tr></thead><tbody>
-      ${[["owner", 1, 1, 1, 1], ["admin", 1, 1, 1, 1], ["accountant", 1, 1, 1, 0], ["agent", 1, 0, 0, 0], ["viewer", 0, 1, 0, 0]].map(([k, ...v]) =>
+      ${[["owner", 1, 1, 1, 1], ["admin", 1, 1, 1, 0], ["accountant", 1, 1, 1, 0], ["agent", 1, 0, 0, 0], ["viewer", 0, 1, 0, 0]].map(([k, ...v]) =>
         `<tr><td>${ROLES[k]}</td>${v.map((x) => `<td>${x ? "نعم" : '<span class="muted">لا</span>'}</td>`).join("")}</tr>`).join("")}
       </tbody></table></div>
       <div class="body muted" style="font-size:13px;padding-top:10px">موظف المبيعات والتأجير يرى السندات التي أصدرها هو فقط. هذه القواعد مطبّقة على الخادم نفسه، وليست مجرد إخفاء في الواجهة.</div>

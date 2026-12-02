@@ -123,7 +123,8 @@ serve(async (req) => {
     return json(req, 200, { ok: true });
   }
 
-  if (!["owner", "admin"].includes(me.role)) return json(req, 403, { error: "forbidden" });
+  // إدارة الموظفين للمالك فقط
+  if (me.role !== "owner") return json(req, 403, { error: "forbidden" });
 
   if (b.action === "create") return await createStaff(req, db, me, b);
 
