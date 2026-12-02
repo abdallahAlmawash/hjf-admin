@@ -89,8 +89,8 @@ async function route() {
 /* الرئيسية                                                             */
 /* ------------------------------------------------------------------ */
 async function viewHome() {
-  setHead(`مرحباً، ${me.full_name.split(" ")[0]}`, `${ROLES[me.role] || ""} · ` + hijri(riyadhToday()) + " هـ · " + greg(riyadhToday()) + " م",
-    can(me, "receipts.create") ? `<a class="btn" href="#receipt-new">${icon("plus")}سند قبض جديد</a>` : "");
+  setHead(`مرحباً، ${me.full_name.split(" ")[0]}`, hijri(riyadhToday()) + " هـ · " + greg(riyadhToday()) + " م",
+    can(me, "receipts.create") ? `<a class="btn" href="#receipt-new">${icon("plus")}سند قبض جديد</a>` : "", ROLES[me.role] || "");
   const canSee = can(me, "receipts.create") || can(me, "receipts.view_all");
   const rows = canSee ? await store.listDocuments({ type: "receipt" }) : [];
   const remOn = can(me, "pm.view") || can(me, "contracts.create");

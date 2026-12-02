@@ -56,7 +56,8 @@ export function genPassword() {
 export const fmtDate = (iso) => (iso ? greg(String(iso).slice(0, 10)) : "");
 export const fmtDT = (iso) => (iso ? new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", { timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "short" }).format(new Date(iso)) : "—");
 
-export function setHead(title, crumb = "", actions = "") {
+export function setHead(title, crumb = "", actions = "", sub = "") {
   $("#title").textContent = title; $("#crumb").textContent = crumb; $("#barActions").innerHTML = actions;
+  const s = $("#sub"); if (s) { s.textContent = sub; s.hidden = !sub; }
   document.title = `${title} | هجف العقارية`;
 }

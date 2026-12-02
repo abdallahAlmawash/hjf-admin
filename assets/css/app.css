@@ -463,3 +463,6 @@ b,strong,.t .ref,.t .amt{font-weight:700}
 .pdfopt .opt.red{border-color:#f0c4ca;background:#fff6f7}
 .pdfopt .opt.red b{color:#C8102E}
 .pdfopt .opt:has(input:disabled){opacity:.55}
+
+/* الدور تحت التحية */
+.bar .role-sub{font-size:13.5px;font-weight:700;color:#9A6B3F;margin-top:2px}
