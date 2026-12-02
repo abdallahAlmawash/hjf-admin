@@ -75,7 +75,7 @@ end $$;
 
 -- تسجيل دفعة كمدفوعة بعد إصدار سند القبض (يسمح بها لمن يملك إصدار السندات)
 create or replace function public.mark_installment_paid(p_id uuid, p_ref text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare d public.documents;
 begin
   if not public.has_perm('receipts.create') then raise exception 'لا تملك الصلاحية'; end if;

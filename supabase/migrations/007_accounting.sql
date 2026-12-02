@@ -55,7 +55,7 @@ create trigger fin_entries_guard before update on public.fin_entries for each ro
 
 -- سجل النشاط
 create or replace function public.fin_entries_audit() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   insert into audit_log(actor, action, target, details)
   values (auth.uid(), case when tg_op = 'INSERT' then 'fin.entry' when new.void_reason is not null and old.void_reason is null then 'fin.reverse' else 'fin.note' end,

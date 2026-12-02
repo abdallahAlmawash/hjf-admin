@@ -13,7 +13,7 @@ update storage.buckets set allowed_mime_types = array['application/pdf','image/j
 
 -- رقم العقد حسب نوع القالب: HJF-DEV-2026-0001، HJF-BRK-…، HJF-PMA-…، HJF-HND-…، HJF-COP-…
 create or replace function public.documents_before_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare k text;
 begin
   k := case when new.doc_type = 'contract' then
@@ -30,7 +30,7 @@ begin
 end $$;
 
 create or replace function public.next_ref(p_type text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare y int := extract(year from (now() at time zone 'Asia/Riyadh'))::int; n int; prefix text;
 begin
   insert into doc_counters(doc_type, year, last_no) values (p_type, y, 1)
@@ -69,7 +69,7 @@ create policy docs_read_signed on storage.objects for select to authenticated
   );
 
 create or replace function public.attach_signed(p_id uuid, p_path text, p_date date, p_name text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare d public.documents;
 begin
   if not public.has_perm('contracts.create') then raise exception 'لا تملك الصلاحية'; end if;

@@ -42,12 +42,12 @@ on conflict do nothing;
 
 -- دوال مساعدة (security definer حتى لا تتكرر سياسات RLS على نفسها)
 create or replace function public.my_role() returns public.staff_role
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select role from public.profiles where id = auth.uid() and active
 $$;
 
 create or replace function public.has_perm(p text) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select exists (
     select 1 from public.profiles pr
     join public.role_permissions rp on rp.role = pr.role
@@ -96,7 +96,7 @@ create table if not exists public.doc_counters (
 alter table public.doc_counters enable row level security;
 
 create or replace function public.next_ref(p_type text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare y int := extract(year from (now() at time zone 'Asia/Riyadh'))::int; n int; prefix text;
 begin
   insert into doc_counters(doc_type, year, last_no) values (p_type, y, 1)
@@ -133,7 +133,7 @@ create index if not exists documents_type_date on public.documents(doc_type, iss
 create index if not exists documents_created_by on public.documents(created_by);
 
 create or replace function public.documents_before_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   new.ref_no      := public.next_ref(new.doc_type);
   new.created_by  := auth.uid();
@@ -149,7 +149,7 @@ create trigger trg_documents_before_insert before insert on public.documents
 
 -- التعديل الوحيد المسموح: إرفاق ملف PDF مرة واحدة، أو الإلغاء مع سبب
 create or replace function public.documents_guard_update() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   if (new.ref_no, new.doc_type, new.issue_date, new.party_name, new.amount, new.data,
       new.verify_code, new.created_by, new.created_at)
@@ -197,7 +197,7 @@ create policy documents_update on public.documents for update to authenticated
 -- ---------------------------------------------------------------------
 create or replace function public.verify_document(p_ref text, p_code text)
 returns table(ref_no text, doc_type text, issue_date date, party_hint text, amount numeric, status text)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select d.ref_no, d.doc_type, d.issue_date,
          -- إظهار أول اسم فقط والباقي مخفي
          split_part(d.party_name, ' ', 1) || case when position(' ' in d.party_name) > 0 then ' ***' else '' end,
@@ -225,7 +225,7 @@ drop policy if exists audit_read on public.audit_log;
 create policy audit_read on public.audit_log for select to authenticated using (public.has_perm('audit.view'));
 
 create or replace function public.audit_documents() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   if tg_op = 'INSERT' then
     insert into audit_log(actor, action, target, details)

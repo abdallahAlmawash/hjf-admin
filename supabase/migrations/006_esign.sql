@@ -51,7 +51,7 @@ grant update (status) on public.sign_requests to authenticated;
 
 -- سجل النشاط
 create or replace function public.sign_requests_audit() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare ref text;
 begin
   select ref_no into ref from documents where id = new.document_id;
