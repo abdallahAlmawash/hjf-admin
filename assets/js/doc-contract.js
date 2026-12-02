@@ -2,6 +2,7 @@
 import { COMPANY, CONFIG } from "./config.js";
 import { hijri, greg, verifyUrl } from "./doc-receipt.js";
 import { docHeader } from "./doc-statement.js";
+import { draftMark } from "./draft-mark.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -132,7 +133,7 @@ function shell(tpl, doc, v, first, opt) {
   page.className = "doc a4p contract";
   page.setAttribute("dir", "rtl");
   page.innerHTML = `${docHeader(opt.base)}
-    ${opt.draft ? '<div class="draft"><span>مسودة</span></div>' : ""}
+    ${opt.draft ? draftMark(opt.draft) : ""}
     ${doc.status === "void" ? '<div class="void"><span>ملغى</span></div>' : ""}
     ${first && tpl.bismillah ? '<div class="c-bsm">بسم الله الرحمن الرحيم</div>' : ""}
     ${first ? `<div class="c-title"><h1>${esc(tpl.title)}</h1><small>${tpl.en}</small>
@@ -175,7 +176,7 @@ export async function renderContract(tpl, doc, opt = {}) {
   const items = pieces(tpl, v, opt.draft);
   if (opt.sigs?.cert) items.push(certPiece(tpl, doc, opt.sigs));
   // ختم الشركة: في خانة هجف من صف "الختم"، أو تحت عمود "الختم" في جداول الاعتماد (لا يُختم المسودّة)
-  if (!opt.draft) {
+  if (!opt.draft && opt.stamp !== false) {
     const stamp = `<img class="c-stamp" style="width:24mm;height:24mm;object-fit:contain;display:block;margin:0.5mm auto;mix-blend-mode:multiply" src="${opt.base ?? "assets/"}img/stamp.png" alt="ختم الشركة">`;
     items.forEach((el) => el.querySelectorAll?.("table").forEach((tb) => {
       const rows = [...tb.querySelectorAll("tr")];

@@ -6,6 +6,7 @@ import { loadAll, leaseState, daysBetween, addMonths } from "./pm.js";
 import { tplById, expiryOf, expiryTag } from "./contracts.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob, renderToPdf } from "./pdf.js";
+import { askPdf } from "./pdfopts.js";
 import { renderReceipt } from "./doc-receipt.js";
 
 export const OWNER_REF_KEY = "hjf_owner_ref";
@@ -108,12 +109,12 @@ async function viewOwner(me, id) {
   // تنزيل أي مستند
   const all = [...contracts, ...receipts, ...payments];
   $$("[data-dl]", view).forEach((b) => b.addEventListener("click", async () => {
-    const r = all.find((x) => x.id === b.dataset.dl); busy(b, true);
+    const r = all.find((x) => x.id === b.dataset.dl);
+    const o = await askPdf({ title: `تنزيل ${r.ref_no}` }); if (!o) return;
+    busy(b, true);
     try {
-      const url = await store.pdfUrl(r);
-      if (url) { location.href = url; return; }
-      const blob = r.doc_type === "contract" ? await pagesToPdf(await renderContract(tplById[r.data.tpl], r), { ref: r.ref_no }) : await renderToPdf(renderReceipt(r), { ref: r.ref_no, title: r.ref_no });
-      downloadBlob(blob, `${r.ref_no}.pdf`);
+      const blob = r.doc_type === "contract" ? await pagesToPdf(await renderContract(tplById[r.data.tpl], r, o), { ref: r.ref_no }) : await renderToPdf(renderReceipt(r, o), { ref: r.ref_no, title: r.ref_no });
+      downloadBlob(blob, `${r.ref_no}${o.draft ? "-مسودة" : ""}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(b, false); }
   }));
 
@@ -130,25 +131,27 @@ async function viewOwner(me, id) {
   setPeriod("prev");
   f.kind.addEventListener("change", () => setPeriod("prev"));
   $$("[data-q]", f).forEach((b) => b.addEventListener("click", () => { if (f.kind.value === "c") f.kind.value = "m"; setPeriod(b.dataset.q); }));
-  const build = async (draft) => {
+  const build = async (opt = {}) => {
     const v = Object.fromEntries(new FormData(f));
     if (!v.from || !v.to || v.to < v.from) throw new Error("حدد الفترة");
-    return renderContract(...reportDoc(D, v, today), { draft });
+    return renderContract(...reportDoc(D, v, today), opt);
   };
   $("#rpv").addEventListener("click", async (e) => {
     const B = e.currentTarget; busy(B, true);
     try {
-      const pages = await build(false), paper = $("#rpaper"); paper.hidden = false;
+      const pages = await build(), paper = $("#rpaper"); paper.hidden = false;
       const k = Math.min(1, (paper.clientWidth - 36) / 793.7);
       paper.replaceChildren(...pages.map((p) => { const w = document.createElement("div"); w.className = "pgwrap"; w.style.cssText = `width:${793.7 * k}px;height:${1122.5 * k}px`; p.style.transform = `scale(${k})`; p.style.transformOrigin = "top right"; w.appendChild(p); return w; }));
     } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
   $("#rdl").addEventListener("click", async (e) => {
-    const B = e.currentTarget; busy(B, true, "جارٍ الإعداد");
+    const B = e.currentTarget;
+    const op = await askPdf({ title: "تنزيل تقرير المالك" }); if (!op) return;
+    busy(B, true, "جارٍ الإعداد");
     try {
-      const pages = await build(false);
+      const pages = await build(op);
       const v = Object.fromEntries(new FormData(f));
-      downloadBlob(await pagesToPdf(pages, { ref: `Owner report ${v.from} ${v.to}`, title: `تقرير ${o.full_name}` }), `تقرير ${o.full_name} ${v.from} - ${v.to}.pdf`);
+      downloadBlob(await pagesToPdf(pages, { ref: `Owner report ${v.from} ${v.to}`, title: `تقرير ${o.full_name}` }), `${op.draft ? "مسودة " : ""}تقرير ${o.full_name} ${v.from} - ${v.to}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
 }

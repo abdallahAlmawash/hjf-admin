@@ -1,6 +1,7 @@
 // قالب سند القبض (A5 أفقي). يأخذ بيانات السند ويعيد عنصر HTML جاهزاً للمعاينة أو التحويل إلى PDF.
 import { COMPANY, CONFIG } from "./config.js";
 import { tafqeet } from "./tafqeet.js";
+import { draftMark } from "./draft-mark.js";
 
 export const METHODS = { cash: "نقداً", transfer: "تحويل بنكي", cheque: "شيك", card: "شبكة / مدى" };
 export const VOUCHER = {
@@ -73,7 +74,7 @@ export function renderReceipt(doc, opt = {}) {
   el.innerHTML = `
     <div class="frame"></div>
     <div class="wm"><img src="${base}img/mark-copper.png" alt=""></div>
-    ${opt.draft ? `<div class="draft"><span>مسودة</span></div>` : ""}
+    ${opt.draft ? draftMark(opt.draft) : ""}
     ${doc.status === "void" ? `<div class="void"><span>ملغى</span></div>` : ""}
 
     <header class="hd">
@@ -117,7 +118,7 @@ export function renderReceipt(doc, opt = {}) {
 
     <footer class="ft">
       ${V.sigs.map(([label, who]) => `<div class="sig">${label}<small>${esc(who === "issuer" ? doc.created_by_name || "" : who === "acct" ? COMPANY.accountant || "" : "")}</small></div>`).join("")}
-      <div class="sig stamp on"><img src="${base}img/stamp.png" alt="ختم الشركة"></div>
+      ${opt.draft || opt.stamp === false ? `<div class="sig stamp">الختم</div>` : `<div class="sig stamp on"><img src="${base}img/stamp.png" alt="ختم الشركة"></div>`}
       <div class="qr">${qr}<small>امسح للتحقق<br>من صحة السند</small></div>
     </footer>
     <div class="micro">

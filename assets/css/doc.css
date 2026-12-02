@@ -16,8 +16,6 @@
 /* علامة مائية: الشعار بشفافية خفيفة جداً */
 .doc .wm{position:absolute; left:50%; top:55%; width:78mm; transform:translate(-50%,-50%); opacity:.045; pointer-events:none}
 .doc .wm img{width:100%; display:block}
-.doc .draft{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none}
-.doc .draft span{transform:rotate(-18deg); font-size:34mm; font-weight:700; color:rgba(94,22,34,.07); letter-spacing:0}
 
 /* الترويسة */
 .doc .hd{position:relative; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:5mm; padding:0 1mm 2.2mm}
@@ -144,3 +142,14 @@
 .doc .sig.stamp.on{border:0;width:27mm;height:27mm;background:none}
 .doc .sig.stamp.on img{width:27mm;height:27mm;object-fit:contain;mix-blend-mode:multiply}
 .doc .c-stamp{display:block;width:24mm;height:24mm;object-fit:contain;margin:0.5mm auto;mix-blend-mode:multiply}
+
+/* المسودة */
+.doc .draft{position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:6}
+.doc .draft.soft{display:grid; place-items:center; z-index:0}
+.doc .draft.soft span{transform:rotate(-18deg); font-size:34mm; font-weight:700; color:rgba(94,22,34,.07)}
+.doc .draft .wmk{position:absolute; inset:-30%; display:flex; flex-wrap:wrap; align-content:center; justify-content:center; gap:8mm 16mm; transform:rotate(-30deg)}
+.doc .draft .wmk b{font-size:13mm; font-weight:800; color:rgba(200,16,46,.07); line-height:1}
+.doc .draft .big{position:absolute; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-30deg); font-size:24mm; font-weight:800; color:rgba(200,16,46,.2); white-space:nowrap; line-height:1}
+.doc.a5l .draft .big{font-size:17mm}
+.doc .draft .dbar{position:absolute; left:0; right:0; background:#C8102E; color:#fff; text-align:center; font-weight:800; font-size:3.2mm; padding:1.3mm 3mm; line-height:1.4}
+.doc .draft .dtop{top:0} .doc .draft .db2{bottom:0}

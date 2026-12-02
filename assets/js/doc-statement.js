@@ -1,5 +1,6 @@
 // كشف حساب مالك (A4 عمودي)
 import { COMPANY } from "./config.js";
+import { draftMark } from "./draft-mark.js";
 import { sar } from "./tafqeet.js";
 import { hijri, greg } from "./doc-receipt.js";
 
@@ -30,6 +31,7 @@ export function renderStatement(s, opt = {}) {
   el.className = "doc a4p";
   el.setAttribute("dir", "rtl");
   el.innerHTML = `${docHeader(opt.base)}
+    ${opt.draft ? draftMark(opt.draft) : ""}
     <div class="tt" style="grid-template-columns:1fr auto 1fr">
       <div class="no">تاريخ الإصدار<span class="v ltr" style="font-size:3.2mm">${greg(s.issued)}</span></div>
       <div class="ttl"><h1>كشف حساب مالك</h1><small>OWNER STATEMENT</small></div>
@@ -63,7 +65,7 @@ export function renderStatement(s, opt = {}) {
     <footer class="ft a4">
       <div class="sig">المحاسب<small>${esc(COMPANY.accountant || "")}</small></div>
       <div class="sig">المدير العام<small></small></div>
-      <div class="sig stamp on"><img src="${opt.base ?? "assets/"}img/stamp.png" alt="ختم الشركة"></div>
+      ${opt.draft || opt.stamp === false ? `<div class="sig stamp">الختم</div>` : `<div class="sig stamp on"><img src="${opt.base ?? "assets/"}img/stamp.png" alt="ختم الشركة"></div>`}
     </footer>
     <div class="micro"><span>صدر إلكترونياً من نظام هجف العقارية · التاريخ الهجري ${hijri(s.issued)} هـ</span><span class="ltr">${COMPANY.web} · ${COMPANY.phone}</span></div>`;
   return el;

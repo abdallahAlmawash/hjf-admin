@@ -2,6 +2,7 @@ import { CONFIG, DEMO, ROLES } from "./config.js";
 import { store, can, localPhone, normalizePhone, passwordProblem, riyadhToday, sha256Hex } from "./store.js";
 import { renderReceipt, METHODS, PURPOSES, PAY_PURPOSES, VOUCHER, hijri, greg } from "./doc-receipt.js";
 import { renderToPdf, downloadBlob } from "./pdf.js";
+import { askPdf } from "./pdfopts.js";
 import { tafqeet, sar } from "./tafqeet.js";
 import { pmRoutes, pmReminders, PREFILL_KEY, linkPaidInstallment } from "./pm.js";
 import { reminderRoutes, orgReminders } from "./reminders.js";
@@ -156,13 +157,13 @@ function bindReceiptActions(rows) {
 }
 
 async function downloadReceipt(row, btn) {
+  const o = await askPdf({ title: `تنزيل ${row.ref_no}` });
+  if (!o) return;
   busy(btn, true);
   try {
-    const url = await store.pdfUrl(row);
-    if (url) { location.href = url; return; }
-    const blob = await renderToPdf(renderReceipt(row), { ref: row.ref_no, title: row.ref_no });
-    if (!DEMO && !row.pdf_path && row.created_by === me.id) await store.attachPdf(row, blob, await sha256Hex(new Uint8Array(await blob.arrayBuffer()))).catch(() => {});
-    downloadBlob(blob, `${row.ref_no}.pdf`);
+    const blob = await renderToPdf(renderReceipt(row, o), { ref: row.ref_no, title: row.ref_no });
+    if (o.stamp && !o.draft && !DEMO && !row.pdf_path && row.created_by === me.id) await store.attachPdf(row, blob, await sha256Hex(new Uint8Array(await blob.arrayBuffer()))).catch(() => {});
+    downloadBlob(blob, `${row.ref_no}${o.draft ? "-مسودة" : ""}.pdf`);
   } catch (x) { toast(errText(x), true); }
   finally { busy(btn, false); }
 }
@@ -256,7 +257,7 @@ async function viewNewReceipt(_m, type = "receipt") {
           <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" maxlength="140"></label>
         </fieldset>
         <div class="alert err" id="fe" hidden style="margin:0 18px 14px"></div>
-        <div class="foot"><button class="btn" type="submit" id="issue">إصدار السند</button><a class="btn sec" href="${V.list}">إلغاء</a></div>
+        <div class="foot"><button class="btn" type="submit" id="issue">إصدار السند</button><button class="btn sec" type="button" id="draftdl">${icon("dl")}تنزيل مسودة PDF</button><a class="btn ghost" href="${V.list}">إلغاء</a></div>
       </form>
     </section>
     <div class="preview-wrap">
@@ -298,12 +299,20 @@ async function viewNewReceipt(_m, type = "receipt") {
     $("#mx .field:first-child").hidden = m === "card";
     $("#mrefL").textContent = m === "cheque" ? "رقم الشيك" : "رقم العملية";
     $("#words").hidden = !d.amount; $("#words").textContent = d.amount ? tafqeet(d.amount) : "";
-    stage.replaceChildren(renderReceipt({ ...d, created_by_name: me.full_name }, { draft: true }));
+    stage.replaceChildren(renderReceipt({ ...d, created_by_name: me.full_name }, { draft: "preview" }));
     fit();
   };
   f.addEventListener("input", draw);
   addEventListener("resize", fit);
   draw();
+  // مسودة قبل الإصدار: لا تُحفظ ولا تأخذ رقماً، وعليها علامة المسودة بالأحمر
+  $("#draftdl").addEventListener("click", async (e) => {
+    const B = e.currentTarget, d = read();
+    if (!d.party_name || !d.amount) return toast("اكتب الاسم والمبلغ أولاً", true);
+    busy(B, true, "جارٍ الإعداد");
+    try { downloadBlob(await renderToPdf(renderReceipt({ ...d, ref_no: "", created_by_name: me.full_name }, { draft: true }), { ref: "DRAFT", title: `مسودة ${V.title}` }), `مسودة ${V.title} - ${d.party_name}.pdf`); }
+    catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+  });
 
   f.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -322,20 +331,24 @@ async function viewNewReceipt(_m, type = "receipt") {
         <dl class="kv"><dt>${V.partyShort}</dt><dd>${esc(d.party_name)}</dd><dt>المبلغ</dt><dd><span class="ltr">${sar(d.amount)}</span> ر.س</dd>
         <dt>كتابةً</dt><dd style="font-weight:500">${esc(tafqeet(d.amount))}</dd><dt>الطريقة</dt><dd>${METHODS[d.data.method]}</dd><dt>التاريخ</dt><dd class="ltr" style="text-align:right">${greg(d.issue_date)}</dd></dl>
         <p class="muted" style="margin:0;font-size:13.5px">بعد الإصدار يُقفل السند ولا يمكن تعديله. لتصحيح أي خطأ يُلغى السند ويُصدر غيره.</p>
+        <label class="chk"><input type="checkbox" id="istamp" checked> مختوم بختم الشركة</label>
         <div class="alert err" id="ie" hidden></div>
       </div>
       <footer><button class="btn" id="igo" type="button">إصدار وتنزيل PDF</button><button class="btn sec" data-close type="button">مراجعة</button></footer>`, (dd) => {
       $("#igo", dd).addEventListener("click", async (ev) => {
         const b = ev.currentTarget; busy(b, true, "جارٍ الإصدار");
         try {
+          const stamp = $("#istamp", dd).checked;
           const row = await store.issueDocument(d);
-          const blob = await renderToPdf(renderReceipt(row), { ref: row.ref_no, title: row.ref_no });
-          const sha = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
-          await store.attachPdf(row, blob, sha);
+          // الأرشيف يحفظ النسخة الرسمية المختومة دائماً، والتنزيل حسب اختيارك
+          const official = await renderToPdf(renderReceipt(row), { ref: row.ref_no, title: row.ref_no });
+          const sha = await sha256Hex(new Uint8Array(await official.arrayBuffer()));
+          await store.attachPdf(row, official, sha);
+          const blob = stamp ? official : await renderToPdf(renderReceipt(row, { stamp: false }), { ref: row.ref_no, title: row.ref_no });
           await linkPaidDeal(prefill, row).catch((x) => toast("صدر السند، لكن تعذر ربطه بالصفقة: " + errText(x), true));
           await linkPaidInstallment(prefill, row).catch((x) => toast("صدر السند، لكن تعذر ربطه بالدفعة: " + errText(x), true));
           downloadBlob(blob, `${row.ref_no}.pdf`);
-          issuedDialog(row, blob);
+          issuedDialog(row, blob, { stamp });
         } catch (x) {
           console.error(x);
           $("#ie", dd).textContent = errText(x); $("#ie", dd).hidden = false; busy(b, false);
@@ -345,12 +358,12 @@ async function viewNewReceipt(_m, type = "receipt") {
   });
 }
 
-function issuedDialog(row, blob) {
+function issuedDialog(row, blob, opt = {}) {
   modal(`<header><h3>صدر السند ${esc(row.ref_no)}</h3></header>
     <div class="db"><p class="muted" style="margin:0;font-size:13.5px">نُزّل ملف PDF مقفول على جهازك. إذا لم يبدأ التنزيل اضغط "تنزيل مرة أخرى".</p>
     <div class="paper" id="ip"><div class="stage" id="is"></div></div></div>
     <footer><button class="btn" id="again" type="button">${icon("dl")}تنزيل مرة أخرى</button><button class="btn sec" id="done" type="button">تم</button></footer>`, (d) => {
-    $("#is", d).appendChild(renderReceipt(row));
+    $("#is", d).appendChild(renderReceipt(row, opt));
     requestAnimationFrame(() => { const w = $("#ip", d).clientWidth - 36, k = Math.min(1, w / 793.7); $("#is", d).style.cssText = `width:793.7px;transform:scale(${k})`; $("#ip", d).style.height = 559.4 * k + 36 + "px"; });
     $("#again", d).addEventListener("click", () => downloadBlob(blob, `${row.ref_no}.pdf`));
     $("#done", d).addEventListener("click", () => { dlg.close(); location.hash = VOUCHER[row.doc_type].list; route(); });

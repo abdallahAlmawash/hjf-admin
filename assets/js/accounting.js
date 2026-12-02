@@ -7,6 +7,7 @@ import { sar } from "./tafqeet.js";
 import { PURPOSES, PAY_PURPOSES } from "./doc-receipt.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob } from "./pdf.js";
+import { askPdf } from "./pdfopts.js";
 
 const E = "fin_entries", N = "fin_notes", S = "fin_settings";
 const num = (x) => Number(String(x ?? "").replace(/[,\s]/g, "").replace(/[٠-٩]/g, (c) => "٠١٢٣٤٥٦٧٨٩".indexOf(c))) || 0;
@@ -136,10 +137,11 @@ async function viewLedger(me) {
   $("#add")?.addEventListener("click", () => entryDialog(reload));
   $("#pdf").addEventListener("click", async (e) => {
     const B = e.currentTarget, from = $("#from").value || first, to = $("#to").value || today;
+    const op = await askPdf({ title: "تنزيل كشف الحساب" }); if (!op) return;
     busy(B, true, "جارٍ الإعداد");
     try {
-      const pages = await renderContract(...statementDoc(rows, set, from, to, today), {});
-      downloadBlob(await pagesToPdf(pages, { ref: `Ledger ${from} ${to}`, title: "كشف حساب هجف" }), `كشف حساب هجف ${from} - ${to}.pdf`);
+      const pages = await renderContract(...statementDoc(rows, set, from, to, today), op);
+      downloadBlob(await pagesToPdf(pages, { ref: `Ledger ${from} ${to}`, title: "كشف حساب هجف" }), `${op.draft ? "مسودة " : ""}كشف حساب هجف ${from} - ${to}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
   draw();

@@ -4,6 +4,7 @@ import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setH
 import { sar } from "./tafqeet.js";
 import { renderStatement } from "./doc-statement.js";
 import { renderToPdf, downloadBlob } from "./pdf.js";
+import { askPdf } from "./pdfopts.js";
 
 export const PREFILL_KEY = "hjf_receipt_prefill";
 export const CYCLES = { monthly: ["شهري", 1], quarterly: ["ربع سنوي", 3], semiannual: ["نصف سنوي", 6], annual: ["سنوي", 12] };
@@ -342,8 +343,9 @@ async function viewStatement(me) {
   $("#dl").addEventListener("click", async (e) => {
       const B = e.currentTarget;
     const s = compute(); if (!s) return toast("اختر المالك", true);
+    const op = await askPdf({ title: "تنزيل كشف حساب المالك" }); if (!op) return;
     busy(B, true);
-    try { const blob = await renderToPdf(renderStatement(s), { size: "a4", ref: `Statement ${s.from} ${s.to}` }); downloadBlob(blob, `كشف حساب ${s.owner.full_name} ${s.from} - ${s.to}.pdf`); }
+    try { const blob = await renderToPdf(renderStatement(s, op), { size: "a4", ref: `Statement ${s.from} ${s.to}` }); downloadBlob(blob, `${op.draft ? "مسودة " : ""}كشف حساب ${s.owner.full_name} ${s.from} - ${s.to}.pdf`); }
     catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
 }

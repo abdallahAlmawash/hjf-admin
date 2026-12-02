@@ -7,6 +7,7 @@ import { renderContract, matches, values } from "./doc-contract.js";
 import { isoAddDays, isoAddMonths } from "./tpl/common.js";
 import { daysBetween } from "./pm.js";
 import { pagesToPdf, downloadBlob } from "./pdf.js";
+import { askPdf } from "./pdfopts.js";
 import development from "./tpl/development.js";
 import brokerage from "./tpl/brokerage.js";
 import pmContract from "./tpl/pm-contract.js";
@@ -233,12 +234,12 @@ async function act(me, b, row) {
   if (b.dataset.act === "esign") return esignDialog(me, row, reload);
   if (b.dataset.act === "finalize") return finalizeSigned(row, b, reload);
   if (b.dataset.act === "pdf") {
+    const o = await askPdf({ title: `تنزيل ${row.ref_no}` });
+    if (!o) return;
     busy(b, true);
     try {
-      const url = await store.pdfUrl(row);
-      if (url) { location.href = url; return; }
-      const blob = await pagesToPdf(await renderContract(byId[row.data.tpl], row), { ref: row.ref_no });
-      downloadBlob(blob, `${row.ref_no}.pdf`);
+      const blob = await pagesToPdf(await renderContract(byId[row.data.tpl], row, o), { ref: row.ref_no });
+      downloadBlob(blob, `${row.ref_no}${o.draft ? "-مسودة" : ""}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(b, false); }
   } else if (b.dataset.act === "signed") {
     try { const url = await store.signedUrl(row); if (url) location.href = url; else toast(`الملف المؤرشف: ${row.signed_name}`); } catch (x) { toast(errText(x), true); }
@@ -310,7 +311,7 @@ async function viewComposer(me, tpl) {
       ${tpl.groups.map((g, i) => `<details class="grp"${i < 2 ? " open" : ""}><summary>${g.title}</summary><fieldset>${g.fields.map((f) => fieldHtml(f, v)).join("")}</fieldset></details>`).join("")}
       ${tpl.note ? `<div class="alert warn" style="margin:14px 18px 0;font-size:13px">${esc(tpl.note)}</div>` : ""}
       <div class="alert err" id="ce" hidden style="margin:14px 18px 0"></div>
-      <div class="foot"><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="clr">تفريغ الحقول</button></div>
+      <div class="foot"><label class="chk" style="width:100%"><input type="checkbox" id="cstamp" checked> مختوم بختم الشركة عند الإصدار</label><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="cdraft">${icon("dl")}تنزيل مسودة PDF</button><button class="btn ghost" type="button" id="clr">تفريغ الحقول</button></div>
     </form></section>
     <div class="preview-wrap"><div class="lbl"><span>معاينة مباشرة · <b id="pc"></b></span><span>الحقول الفارغة تظهر نقاطاً للتعبئة اليدوية</span></div><div class="paper pages" id="paper"></div></div>
   </div>`;
@@ -332,7 +333,7 @@ async function viewComposer(me, tpl) {
     const my = ++seq; const o = read();
     localStorage.setItem(draftKey(tpl.id), JSON.stringify(o));
     toggle();
-    const pages = await renderContract(tpl, doc(o), { draft: true });
+    const pages = await renderContract(tpl, doc(o), { draft: "preview" });
     if (my !== seq) return;
     const k = Math.min(1, (paper.clientWidth - 36) / 793.7);
     paper.replaceChildren(...pages.map((p) => { const w = document.createElement("div"); w.className = "pgwrap"; w.style.cssText = `width:${793.7 * k}px;height:${1122.5 * k}px`; p.style.transform = `scale(${k})`; p.style.transformOrigin = "top right"; w.appendChild(p); return w; }));
@@ -347,6 +348,15 @@ async function viewComposer(me, tpl) {
   if (preRef) fillOwner();
   f.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 250); });
   $("#clr").addEventListener("click", () => { localStorage.removeItem(draftKey(tpl.id)); dispatchEvent(new HashChangeEvent("hashchange")); });
+  // مسودة للمراجعة (العميل، المحامي) قبل الإصدار: لا تُحفظ ولا تأخذ رقماً
+  $("#cdraft").addEventListener("click", async (e) => {
+    const B = e.currentTarget; busy(B, true, "جارٍ الإعداد");
+    try {
+      const d = doc(read());
+      const blob = await pagesToPdf(await renderContract(tpl, d, { draft: true }), { ref: "DRAFT", title: `مسودة ${tpl.title}` });
+      downloadBlob(blob, `مسودة ${tpl.title}${d.party_name ? " - " + d.party_name : ""}.pdf`);
+    } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+  });
   await draw();
 
   f.addEventListener("submit", async (e) => {
@@ -357,9 +367,12 @@ async function viewComposer(me, tpl) {
     ce.hidden = true;
     const B = $('button[type="submit"]', f); busy(B, true, "جارٍ الإصدار");
     try {
+      const stamp = $("#cstamp").checked;
       const row = await store.issueDocument(d);
-      const blob = await pagesToPdf(await renderContract(tpl, row), { ref: row.ref_no, title: row.ref_no });
-      await store.attachPdf(row, blob, await sha256Hex(new Uint8Array(await blob.arrayBuffer())));
+      // الأرشيف يحفظ النسخة الرسمية المختومة، والتنزيل حسب اختيارك
+      const official = await pagesToPdf(await renderContract(tpl, row), { ref: row.ref_no, title: row.ref_no });
+      await store.attachPdf(row, official, await sha256Hex(new Uint8Array(await official.arrayBuffer())));
+      const blob = stamp ? official : await pagesToPdf(await renderContract(tpl, row, { stamp: false }), { ref: row.ref_no, title: row.ref_no });
       downloadBlob(blob, `${row.ref_no}.pdf`);
       localStorage.removeItem(draftKey(tpl.id));
       toast(`صدر ${row.ref_no}. اطبعه للتوقيع، ثم ارفع النسخة الموقّعة من الأرشيف.`);

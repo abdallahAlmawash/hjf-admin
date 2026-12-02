@@ -453,3 +453,13 @@ b,strong,.t .ref,.t .amt{font-weight:700}
 @media (min-width:861px){.shell{grid-template-columns:276px 1fr}}
 .nav a{white-space:nowrap}
 .tag{white-space:nowrap}
+
+/* خيارات تنزيل PDF */
+.pdfopt{display:grid;gap:10px}
+.pdfopt .opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line,#e4d8cc);border-radius:var(--r-in,12px);background:rgba(255,255,255,.6);cursor:pointer}
+.pdfopt .opt input{width:18px;height:18px;margin-top:3px;accent-color:#6B1E2B;flex:none}
+.pdfopt .opt b{display:block;font-weight:800}
+.pdfopt .opt small{display:block;color:var(--mut,#7a6a5e);font-size:12.5px;line-height:1.6;margin-top:2px}
+.pdfopt .opt.red{border-color:#f0c4ca;background:#fff6f7}
+.pdfopt .opt.red b{color:#C8102E}
+.pdfopt .opt:has(input:disabled){opacity:.55}
