@@ -8,7 +8,7 @@ import { PURPOSES, PAY_PURPOSES } from "./doc-receipt.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
-import { loadAll, paysOf } from "./pm.js";
+import { loadAll, paysOf, feePct } from "./pm.js";
 import { deleteItemDialog } from "./trash.js";
 import { reasonFields, readReason } from "./reasons.js";
 
@@ -50,8 +50,9 @@ export async function feeIndex() {
   const pm = await loadAll().catch(() => null);
   const byRef = {}, byOwner = {};
   if (!pm) return { byRef, byOwner };
-  pm.owners.forEach((o) => (byOwner[o.id] = Number(o.mgmt_fee_pct || 0)));
-  pm.leases.forEach((l) => l.inst.forEach((i) => paysOf(i).forEach((p) => p.receipt_ref && (byRef[p.receipt_ref] = { pct: byOwner[l.owner_id] || 0, owner: l.owner?.full_name || "" }))));
+  // لا أتعاب على مستوى المالك: الأتعاب فقط للدفعات من عقار مُدار بعقد إدارة، وبنسبته
+  pm.owners.forEach((o) => (byOwner[o.id] = 0));
+  pm.leases.forEach((l) => l.inst.forEach((i) => paysOf(i).forEach((p) => p.receipt_ref && (byRef[p.receipt_ref] = { pct: feePct(l, p.paid_on), owner: l.owner?.full_name || "" }))));
   return { byRef, byOwner };
 }
 export const RENT_CATS = new Set(["دفعة إيجار"]);

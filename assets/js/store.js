@@ -81,8 +81,9 @@ function safeStorage(kind) {
 function demoPm(by) {
   const t = riyadhToday(), id = () => crypto.randomUUID();
   const add = (iso, m) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString().slice(0, 10); };
-  const o1 = { id: id(), full_name: "فهد بن ناصر الدوسري (تجريبي)", phone: "966541112222", mgmt_fee_pct: 5, iban: "SA0380000000608010167519" };
-  const o2 = { id: id(), full_name: "نورة العبدالله (تجريبي)", phone: "966553334444", mgmt_fee_pct: 7.5 };
+  const o1 = { id: id(), full_name: "فهد بن ناصر الدوسري (تجريبي)", phone: "966541112222", mgmt_fee_pct: 0, iban: "SA0380000000608010167519" };
+  const o2 = { id: id(), full_name: "نورة العبدالله (تجريبي)", phone: "966553334444", mgmt_fee_pct: 0 };
+  const pr1 = { id: id(), owner_id: o1.id, name: "أدوار القيروان (تجريبي)", kind: "أدوار / شقق", city: "الرياض", district: "القيروان", units: 3, mgmt_fee_pct: 5, contract_ref: null, contract_start: add(t, -12), contract_end: null, status: "active" };
   const tn = [["سلطان المطيري (تجريبي)", "966501231234", "1098765432"], ["ريم الحربي (تجريبي)", "966565556666", "1087654321"], ["مؤسسة الأفق التجارية (تجريبي)", "966112223333", "7001234567"]]
     .map(([full_name, phone, national_id]) => ({ id: id(), full_name, phone, national_id }));
   const L = [
@@ -92,7 +93,7 @@ function demoPm(by) {
   ];
   const leases = [], inst = [];
   for (const x of L) {
-    const l = { id: id(), owner_id: x.o.id, tenant_id: x.t.id, unit_label: x.unit, ejar_no: x.ejar, start_date: x.start, end_date: add(x.start, 12), annual_rent: x.rent, cycle: x.cycle, deposit: 0, status: "active", created_by: by };
+    const l = { id: id(), owner_id: x.o.id, property_id: x.o === o1 ? pr1.id : null, tenant_id: x.t.id, unit_label: x.unit, ejar_no: x.ejar, start_date: x.start, end_date: add(x.start, 12), annual_rent: x.rent, cycle: x.cycle, deposit: 0, status: "active", created_by: by };
     leases.push(l);
     const step = { monthly: 1, quarterly: 3, semiannual: 6 }[x.cycle], n = 12 / step;
     for (let i = 0; i < n; i++) {
@@ -110,7 +111,7 @@ function demoPm(by) {
     { title: "بيع فيلا حي الملقا (تجريبي)", deal_type: "بيع", deal_date: add(t, -1), client: "خالد السبيعي", deal_value: 2750000, commission: 68750, employee_id: by, employee_pct: 25, paid_ref: null },
     { title: "تأجير معرض طريق الملك فهد (تجريبي)", deal_type: "تأجير", deal_date: add(t, -2), client: "مؤسسة الأفق التجارية", deal_value: 120000, commission: 6000, employee_id: by, employee_pct: 30, paid_ref: "سند سابق" },
   ].map((r) => ({ id: id(), ...r }));
-  return { pm_owners: [o1, o2], pm_tenants: tn, pm_leases: leases, pm_installments: inst, pm_owner_expenses: [], org_reminders, fin_deals };
+  return { pm_owners: [o1, o2], pm_properties: [pr1], pm_owner_docs: [], pm_tenants: tn, pm_leases: leases, pm_installments: inst, pm_owner_expenses: [], org_reminders, fin_deals };
 }
 
 function demoStore() {
@@ -168,7 +169,7 @@ function demoStore() {
     glPost(db, { entry_date: e.entry_date, name: e.party, description: e.description || e.category, note: e.notes, ref: e.ref_no, debit: e.direction === "in" ? Number(e.amount) : 0,
       credit: e.direction === "out" ? Number(e.amount) : 0, category: e.category, src_ref: "ENT-" + e.id, voided: !!e.void_reason, void_reason: e.void_reason || null, extra: { account: e.account }, created_by: e.created_by });
   }
-  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private", pm_leases: "pm.manage", staff_files: "staff.files", drafts: "-" };
+  const DEL_PERM = { org_reminders: "pm.manage", pm_owner_expenses: "pm.manage", fin_deals: "finance.manage", fin_entries: "finance.manage", gl_entries: "ledger.private", pm_leases: "pm.manage", staff_files: "staff.files", drafts: "-", pm_properties: "pm.manage", pm_owner_docs: "pm.manage" };
   async function demoDelete(table, id, code, reason) {
     const p = DEL_PERM[table]; if (!p) throw new AppError("bad", "هذا النوع لا يُحذف");
     const u = p === "-" ? me() : need(p);
@@ -377,6 +378,12 @@ function demoStore() {
           patch = { ...patch, ended_at: patch.ended_at || riyadhToday() };
           audit(db, "pm.lease_end", r.unit_label, { reason: patch.end_reason });
         }
+        if (table === "pm_owner_docs") {
+          if (r.status === "delivered" && !(patch.status === "issued" && can(u, "docs.restore"))) throw new AppError("bad", "سُلِّم هذا للمالك ولا يُعدَّل. أصدر جديداً بدلاً منه");
+          if (patch.status === "delivered") patch = { ...patch, delivered_at: new Date().toISOString(), delivered_by: u.id };
+          if (patch.status === "issued") patch = { ...patch, delivered_at: null };
+        }
+        if (["pm_owner_docs", "pm_properties"].includes(table)) patch = { ...patch, updated_at: new Date().toISOString(), updated_by: u.id };
         Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
       },
       async ejarPaid(id, amount, date) {

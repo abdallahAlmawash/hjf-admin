@@ -2,7 +2,7 @@
 import { store, can, normalizePhone, localPhone, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
-import { renderStatement } from "./doc-statement.js";
+import { renderStatement, stmtTotals } from "./doc-statement.js";
 import { renderToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
 import { reasonFields, readReason } from "./reasons.js";
@@ -55,10 +55,23 @@ export const settledAmt = (i) => paidAmt(i) + ejarAmt(i);
 export const endCut = (l) => (l.status === "active" ? null : l.ended_at || l.end_date);
 export const isOpen = (l, i) => remainOf(i) > 0.009 && (l.status === "active" || i.due_date <= endCut(l));
 
+/* ---------- أتعاب الإدارة ----------
+   لا أتعاب افتراضياً. الأتعاب فقط لعقد إيجار مربوط بعقار مُدار (له عقد إدارة)،
+   وبنسبة ذلك العقار، وخلال مدة عقد الإدارة إن كانت محددة. */
+export function feePct(l, date) {
+  const p = l?.property;
+  if (!p || !(Number(p.mgmt_fee_pct) > 0)) return 0;
+  if (p.contract_start && date && date < p.contract_start) return 0;
+  if (p.contract_end && date && date > p.contract_end) return 0;
+  if (p.status === "ended" && !p.contract_end) return 0;
+  return Number(p.mgmt_fee_pct);
+}
+export const propLabel = (p) => (p ? `${p.name}${Number(p.mgmt_fee_pct) ? ` · أتعاب ${Number(p.mgmt_fee_pct)}٪` : ""}` : "بدون إدارة أملاك");
+
 /* ---------- تحميل البيانات ---------- */
 export async function loadAll() {
-  const [owners, tenants, leases, inst, expenses, pays, ejar] = await Promise.all(
-    ["pm_owners", "pm_tenants", "pm_leases", "pm_installments", "pm_owner_expenses", "pm_inst_payments", "pm_ejar_payments"].map((t) => store.pm.list(t).catch((x) => (["pm_inst_payments", "pm_ejar_payments"].includes(t) ? [] : Promise.reject(x)))));
+  const [owners, tenants, leases, inst, expenses, pays, ejar, props] = await Promise.all(
+    ["pm_owners", "pm_tenants", "pm_leases", "pm_installments", "pm_owner_expenses", "pm_inst_payments", "pm_ejar_payments", "pm_properties"].map((t) => store.pm.list(t).catch((x) => (["pm_inst_payments", "pm_ejar_payments", "pm_properties"].includes(t) ? [] : Promise.reject(x)))));
   const P = {}, EJ = {};
   ejar.forEach((e) => (EJ[e.installment_id] ||= []).push(e));
   inst.forEach((i) => (i.ejar = (EJ[i.id] || []).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))));
@@ -68,8 +81,10 @@ export async function loadAll() {
   const byLease = {};
   inst.forEach((i) => (byLease[i.lease_id] ||= []).push(i));
   Object.values(byLease).forEach((a) => a.sort((x, y) => x.seq - y.seq));
-  leases.forEach((l) => { l.owner = O[l.owner_id]; l.tenant = T[l.tenant_id]; l.inst = byLease[l.id] || []; });
-  return { owners, tenants, leases, inst, expenses, pays, O, T };
+  const PR = Object.fromEntries(props.map((p) => [p.id, p]));
+  props.forEach((p) => (p.owner = O[p.owner_id]));
+  leases.forEach((l) => { l.owner = O[l.owner_id]; l.tenant = T[l.tenant_id]; l.inst = byLease[l.id] || []; l.property = PR[l.property_id] || null; });
+  return { owners, tenants, leases, inst, expenses, pays, props, O, T, PR };
 }
 
 /* ---------- التذكيرات (تُستخدم في الرئيسية) ---------- */
@@ -104,7 +119,7 @@ export async function pmReminders(pre) {
 const usageOf = (l) => l.usage || "النوع غير محدد";
 
 /* ---------- عناصر مشتركة ---------- */
-const tabs = (cur) => `<div class="tabs">${[["pm", "عقود الإيجار"], ["pm-dues", "الدفعات والتحصيل"], ["pm-people", "الملاك والمستأجرون"], ["pm-statement", "كشف حساب مالك"]]
+export const tabs = (cur) => `<div class="tabs">${[["pm", "عقود الإيجار"], ["pm-dues", "الدفعات والتحصيل"], ["pm-people", "الملاك والمستأجرون"], ["pm-report", "التقرير الدوري للمالك"], ["pm-statement", "كشف حساب مالك"]]
   .map(([h, l]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</div>`;
 
 export function leaseState(l, today) {
@@ -200,6 +215,7 @@ async function viewLease(me, id) {
   const fu = [...(l.followups || [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   view.innerHTML = `${tabs("pm")}
     <div class="lease-top">${usageTag(l.usage)} ${leaseState(l, today)} ${l.auto_renew !== false ? '<span class="tag">يتجدد تلقائياً في إيجار</span>' : '<span class="tag">لا يتجدد تلقائياً</span>'}
+      ${l.property ? `<a class="tag" href="#pm-props~${l.owner_id}">إدارة أملاك: ${esc(l.property.name)} · ${Number(l.property.mgmt_fee_pct)}٪</a>` : '<span class="tag">بدون إدارة أملاك (لا أتعاب)</span>'}
       ${l.file_path ? `<button class="btn ghost sm" id="fview" type="button">${icon("dl")}ملف العقد</button>` : ""}<a class="btn ghost sm" href="#pm">كل العقود</a></div>
     ${l.usage === "تجاري" ? `<div class="alert warn">عقد <b>تجاري</b>: إيجار المحلات والمكاتب يخضع لضريبة القيمة المضافة ١٥٪ إذا كان المؤجر مسجلاً في الضريبة، بخلاف السكني المعفى. ${D.vat ? `قيمة الضريبة في العقد: <b class="ltr">${sar(D.vat)}</b> ر.س.` : "راجع هل مبلغ الإيجار شامل الضريبة أم لا قبل إصدار السند."}</div>` : ""}
     ${!l.usage ? `<div class="alert warn">حدّد نوع العقد (سكني أو تجاري) من «تعديل البيانات»، لأن الضريبة والإجراءات تختلف بينهما.</div>` : ""}
@@ -312,8 +328,9 @@ export function ejarDialog(l, i, done) {
   });
 }
 
-function editLeaseDialog(l, done) {
+async function editLeaseDialog(l, done) {
   const D = l.details || {};
+  const props = (await store.pm.list("pm_properties").catch(() => [])).filter((p) => p.owner_id === l.owner_id);
   modal(`<header><h3>تعديل بيانات العقد</h3></header>
     <form class="db" id="ef" novalidate>
       <label class="field"><span>نوع العقد</span><div class="seg">${["سكني", "تجاري"].map((u) => `<label><input type="radio" name="usage" value="${u}"${l.usage === u ? " checked" : ""}><span>${u}</span></label>`).join("")}</div></label>
@@ -322,6 +339,7 @@ function editLeaseDialog(l, done) {
       <label class="field"><span>مبلغ التأمين</span><input class="in ltr" name="deposit" inputmode="decimal" value="${Number(l.deposit) || ""}" style="text-align:right"></label></div>
       <div class="row c2"><label class="field"><span>ضريبة القيمة المضافة في العقد <em>(للتجاري)</em></span><input class="in ltr" name="vat" inputmode="decimal" value="${D.vat || ""}" style="text-align:right"></label>
       <label class="field"><span>مهلة الإشعار قبل النهاية (يوم)</span><input class="in ltr" name="notice" inputmode="numeric" value="${Number(D.notice_days) || NOTICE_DAYS}" style="text-align:right"></label></div>
+      <label class="field"><span>إدارة الأملاك <em>(الأتعاب تُحسب فقط إذا كان العقار مُداراً بعقد)</em></span><select class="in" name="property_id"><option value="">بدون إدارة أملاك (لا أتعاب)</option>${props.map((p) => `<option value="${p.id}"${l.property_id === p.id ? " selected" : ""}>${esc(p.name)} · أتعاب ${Number(p.mgmt_fee_pct)}٪${p.status === "ended" ? " (انتهت الإدارة)" : ""}</option>`).join("")}</select></label>
       <label class="chk"><input type="checkbox" name="auto_renew"${l.auto_renew !== false ? " checked" : ""}> العقد يتجدد تلقائياً في إيجار</label>
       <p class="muted" style="font-size:12.5px;margin:0">المدة والإيجار وجدول الدفعات لا تُعدَّل هنا حتى لا تختلف عن السندات. إن كان فيها خطأ احذف العقد وأدخله من جديد.</p>
       <div class="alert err" id="ee" hidden></div>
@@ -334,7 +352,7 @@ function editLeaseDialog(l, done) {
       if (p) { ee.textContent = p; ee.hidden = false; return; }
       busy(B, true);
       try {
-        await store.pm.update("pm_leases", l.id, { usage: v.usage, unit_label: v.unit_label.trim(), ejar_no: v.ejar_no.trim() || null, deposit: n(v.deposit), auto_renew: !!v.auto_renew,
+        await store.pm.update("pm_leases", l.id, { usage: v.usage, unit_label: v.unit_label.trim(), ejar_no: v.ejar_no.trim() || null, deposit: n(v.deposit), auto_renew: !!v.auto_renew, property_id: v.property_id || null,
           details: { ...D, vat: n(v.vat) || undefined, notice_days: n(v.notice) } });
         dlg.close(); toast("تم الحفظ"); done();
       } catch (x) { ee.textContent = errText(x); ee.hidden = false; busy(B, false); }
@@ -408,12 +426,12 @@ async function viewDues(me) {
 /* ================================================================== */
 async function viewPeople(me) {
   setHead("الإيجار", "الملاك والمستأجرون");
-  const { owners, tenants, leases } = await loadAll();
+  const { owners, tenants, leases, props } = await loadAll();
   const m = can(me, "pm.manage");
   const count = (k, id) => leases.filter((l) => l[k] === id && l.status === "active").length;
   view.innerHTML = `${tabs("pm-people")}<div class="grid2 even">
     <section class="panel"><header><h2>الملاك</h2><div class="sp"></div>${m ? '<button class="btn sec sm" data-add="owner">إضافة مالك</button>' : ""}</header>
-      ${owners.length ? `<table class="t"><thead><tr><th>الاسم <small class="muted" style="font-weight:400">(اضغط لفتح ملف المالك)</small></th><th>الجوال</th><th>أتعاب الإدارة</th><th>عقود سارية</th></tr></thead><tbody>${owners.map((o) => `<tr><td><a href="#owner~${o.id}"><b style="font-weight:600">${esc(o.full_name)}</b></a></td><td class="ltr num" style="text-align:right">${o.phone ? localPhone(o.phone) : ""}</td><td class="num">${Number(o.mgmt_fee_pct)}٪</td><td class="num">${count("owner_id", o.id)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">لا يوجد ملاك بعد</div>'}
+      ${owners.length ? `<table class="t"><thead><tr><th>الاسم <small class="muted" style="font-weight:400">(اضغط لفتح ملف المالك)</small></th><th>الجوال</th><th>إدارة الأملاك</th><th>عقود سارية</th></tr></thead><tbody>${owners.map((o) => { const mp = props.filter((p) => p.owner_id === o.id && p.status === "active"); return `<tr><td><a href="#owner~${o.id}"><b style="font-weight:600">${esc(o.full_name)}</b></a></td><td class="ltr num" style="text-align:right">${o.phone ? localPhone(o.phone) : ""}</td><td>${mp.length ? `<a href="#pm-props~${o.id}">${mp.length} عقار مُدار</a>` : '<small class="muted">بدون إدارة</small>'}</td><td class="num">${count("owner_id", o.id)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="empty">لا يوجد ملاك بعد</div>'}
     </section>
     <section class="panel"><header><h2>المستأجرون</h2><div class="sp"></div>${m ? '<button class="btn sec sm" data-add="tenant">إضافة مستأجر</button>' : ""}</header>
       ${tenants.length ? `<table class="t"><thead><tr><th>الاسم</th><th>الجوال</th><th>الهوية</th><th>عقود سارية</th></tr></thead><tbody>${tenants.map((t) => `<tr><td>${esc(t.full_name)}</td><td class="ltr num" style="text-align:right">${t.phone ? localPhone(t.phone) : ""}</td><td class="ltr num" style="text-align:right">${esc(t.national_id || "")}</td><td class="num">${count("tenant_id", t.id)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">لا يوجد مستأجرون بعد</div>'}
@@ -428,8 +446,8 @@ function personDialog(kind, done) {
       <label class="field"><span>الاسم الكامل</span><input class="in" name="full_name" maxlength="120" required></label>
       <div class="row c2"><label class="field"><span>الجوال</span><input class="in ltr" name="phone" placeholder="05XXXXXXXX" style="text-align:right"></label>
       <label class="field"><span>رقم الهوية / السجل <em>(اختياري)</em></span><input class="in ltr" name="national_id" maxlength="20" style="text-align:right"></label></div>
-      ${owner ? `<div class="row c2"><label class="field"><span>نسبة أتعاب الإدارة ٪</span><input class="in ltr" name="mgmt_fee_pct" value="5" inputmode="decimal" style="text-align:right"></label>
-      <label class="field"><span>الآيبان <em>(لتحويل صافي الإيجار)</em></span><input class="in ltr" name="iban" maxlength="34" placeholder="SA" style="text-align:right"></label></div>` : ""}
+      ${owner ? `<label class="field"><span>الآيبان <em>(لتحويل صافي الإيجار)</em></span><input class="in ltr" name="iban" maxlength="34" placeholder="SA" style="text-align:right"></label>
+      <p class="muted" style="font-size:12.5px;margin:0">المالك يُضاف بدون أتعاب إدارة. إذا صار بينكم عقد إدارة أملاك، أضف عقاره من «إدارة الأملاك» وحدّد نسبة الأتعاب حسب العقد.</p>` : ""}
       <div class="alert err" id="pe" hidden></div>
     </form>
     <footer><button class="btn" id="pgo" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
@@ -437,12 +455,12 @@ function personDialog(kind, done) {
       const B = e.currentTarget;
       const v = Object.fromEntries(new FormData($("#pf", d))); const pe = $("#pe", d);
       const phone = v.phone ? normalizePhone(v.phone) : null;
-      const p = v.full_name.trim().length < 2 ? "اكتب الاسم" : v.phone && !phone ? "رقم الجوال غير صحيح" : owner && !(Number(v.mgmt_fee_pct) >= 0 && Number(v.mgmt_fee_pct) <= 100) ? "نسبة الأتعاب غير صحيحة" : null;
+      const p = v.full_name.trim().length < 2 ? "اكتب الاسم" : v.phone && !phone ? "رقم الجوال غير صحيح" : null;
       if (p) { pe.textContent = p; pe.hidden = false; return; }
       busy(B, true);
       try {
         const row = await store.pm.insert(owner ? "pm_owners" : "pm_tenants", { full_name: v.full_name.trim(), phone, national_id: v.national_id.trim() || null,
-          ...(owner ? { mgmt_fee_pct: Number(v.mgmt_fee_pct), iban: v.iban.replace(/\s/g, "").toUpperCase() || null } : {}) });
+          ...(owner ? { mgmt_fee_pct: 0, iban: v.iban.replace(/\s/g, "").toUpperCase() || null } : {}) });
         dlg.close(); toast("تم الحفظ"); done?.(row);
       } catch (x) { pe.textContent = errText(x); pe.hidden = false; busy(B, false); }
     });
@@ -573,59 +591,106 @@ async function viewNewLease(me) {
 /* ================================================================== */
 /* كشف حساب المالك                                                     */
 /* ================================================================== */
-async function viewStatement(me) {
+async function viewStatement(me, arg) {
   setHead("الإيجار", "كشف حساب مالك");
   const data = await loadAll();
-  const today = riyadhToday();
-  view.innerHTML = `${tabs("pm-statement")}<div class="composer">
+  const today = riyadhToday(), M = can(me, "pm.manage");
+  // تعديل كشف صادر من السجل (قبل تسليمه للمالك)
+  const editDoc = arg ? await store.pm.list("pm_owner_docs").then((a) => a.find((x) => x.id === arg && x.kind === "statement")).catch(() => null) : null;
+  const pre = editDoc?.data?.in || { owner: arg && data.O[arg] ? arg : "", from: today.slice(0, 8) + "01", to: today };
+  const locked = editDoc && editDoc.status === "delivered";
+  view.innerHTML = `${tabs("pm-statement")}
+    ${editDoc ? `<div class="alert ${locked ? "warn" : ""}" style="margin-bottom:14px">${locked ? `هذا الكشف <b>سُلِّم للمالك</b> في ${fmtDate(new Date(new Date(editDoc.delivered_at).getTime() + 3 * 3600e3).toISOString().slice(0, 10))} ولا يُعدَّل. تقدر تنزله فقط، أو تصدر كشفاً جديداً.` : `تعدّل كشفاً صدر في ${fmtDate(new Date(new Date(editDoc.created_at).getTime() + 3 * 3600e3).toISOString().slice(0, 10))} ولم يُسلَّم بعد. بعد الحفظ يتحدث في <a href="#pm-docs">سجل الكشوفات</a>.`}</div>` : ""}
+    <div class="composer">
     <section class="panel"><form id="sf" novalidate>
       <fieldset><legend>الكشف</legend>
-        <label class="field"><span>المالك</span><select class="in" name="owner">${'<option value="">اختر…</option>' + data.owners.map((o) => `<option value="${o.id}">${esc(o.full_name)}</option>`).join("")}</select></label>
-        <div class="row c2"><label class="field"><span>من</span><input class="in ltr" type="date" name="from" value="${today.slice(0, 8)}01" style="text-align:right"></label>
-        <label class="field"><span>إلى</span><input class="in ltr" type="date" name="to" value="${today}" style="text-align:right"></label></div>
+        <label class="field"><span>المالك</span><select class="in" name="owner"${editDoc ? " disabled" : ""}>${'<option value="">اختر…</option>' + data.owners.map((o) => `<option value="${o.id}"${pre.owner === o.id ? " selected" : ""}>${esc(o.full_name)}</option>`).join("")}</select></label>
+        <label class="field"><span>العقار</span><select class="in" name="prop"></select></label>
+        <div class="row c2"><label class="field"><span>من</span><input class="in ltr" type="date" name="from" value="${esc(pre.from)}" style="text-align:right"></label>
+        <label class="field"><span>إلى</span><input class="in ltr" type="date" name="to" value="${esc(pre.to)}" style="text-align:right"></label></div>
+        <label class="field"><span>ملاحظة تظهر للمالك <em>(اختياري)</em></span><textarea class="in" name="note" rows="2" maxlength="600">${esc(pre.note || "")}</textarea></label>
       </fieldset>
-      ${can(me, "pm.manage") ? `<fieldset><legend>مصروف على عقار المالك <em class="muted" style="font-weight:400">(يُخصم من الكشف)</em></legend>
-        <label class="field"><span>البيان</span><input class="in" name="exp_desc" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
+      <fieldset><legend>المصروفات على عقار المالك <em class="muted" style="font-weight:400">(تُخصم من الكشف)</em></legend>
+        <div id="expl"></div>
+        ${M ? `<label class="field"><span>البيان</span><input class="in" name="exp_desc" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
         <div class="row c2"><label class="field"><span>المبلغ</span><input class="in ltr" name="exp_amt" inputmode="decimal" style="text-align:right"></label>
         <label class="field"><span>تاريخ المصروف</span><input class="in ltr" type="date" name="exp_date" value="${today}" style="text-align:right"></label></div>
-        <div><button class="btn sec sm" type="button" id="addExp">إضافة المصروف</button></div></fieldset>` : ""}
-      <div class="foot"><button class="btn" type="button" id="dl">${icon("dl")}تنزيل الكشف PDF</button></div>
+        <div><button class="btn sec sm" type="button" id="addExp">إضافة المصروف</button></div>` : ""}
+      </fieldset>
+      <div class="foot">${M && !locked ? `<button class="btn" type="button" id="save">${editDoc ? "حفظ التعديل" : "إصدار وحفظ في السجل"}</button>` : ""}<button class="btn sec" type="button" id="dl">${icon("dl")}تنزيل PDF</button><a class="btn ghost" href="#pm-docs">سجل الكشوفات</a></div>
     </form></section>
     <div class="preview-wrap"><div class="lbl"><span>معاينة</span><span>A4</span></div><div class="paper" id="paper"><div class="stage" id="stage"></div></div></div>
   </div>`;
   const f = $("#sf"), paper = $("#paper"), stage = $("#stage");
+  const fillProps = () => {
+    const ps = data.props.filter((p) => p.owner_id === f.owner.value);
+    const cur = f.prop.value || pre.prop || "";
+    f.prop.innerHTML = `<option value="">كل عقود المالك</option>${ps.map((p) => `<option value="${p.id}"${cur === p.id ? " selected" : ""}>${esc(p.name)} · أتعاب ${Number(p.mgmt_fee_pct)}٪</option>`).join("")}`;
+  };
+  const inPeriod = (x) => x.owner_id === f.owner.value && x.spent_on >= f.from.value && x.spent_on <= f.to.value && (!f.prop.value || x.property_id === f.prop.value);
   const compute = () => {
     const o = data.O[f.owner.value]; if (!o) return null;
-    const from = f.from.value, to = f.to.value;
-    const lines = data.leases.filter((l) => l.owner_id === o.id).flatMap((l) => l.inst.flatMap((i) => paysOf(i).filter((p) => p.paid_on >= from && p.paid_on <= to)
-      .map((p) => ({ unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: p.paid_on, ref: p.receipt_ref || "", amount: Number(p.amount) }))))
+    const from = f.from.value, to = f.to.value, pid = f.prop.value, P = pid ? data.PR[pid] : null;
+    const mine = data.leases.filter((l) => l.owner_id === o.id && (!pid || l.property_id === pid));
+    const lines = mine.flatMap((l) => l.inst.flatMap((i) => paysOf(i).filter((p) => p.paid_on >= from && p.paid_on <= to)
+      .map((p) => { const pct = feePct(l, p.paid_on), amount = Number(p.amount); return { unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: p.paid_on, ref: p.receipt_ref || "", amount, pct, fee: Math.round(amount * pct) / 100 }; })))
       .sort((a, b) => a.paid.localeCompare(b.paid));
-    const expenses = data.expenses.filter((x) => x.owner_id === o.id && x.spent_on >= from && x.spent_on <= to);
-    const pending = data.leases.filter((l) => l.owner_id === o.id).flatMap((l) => l.inst.filter((i) => isOpen(l, i) && i.due_date <= to).map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name, due: i.due_date, amount: remainOf(i) })));
-    return { owner: o, from, to, lines, expenses, pending, issued: today };
+    const expenses = data.expenses.filter(inPeriod).map((x) => ({ spent_on: x.spent_on, description: x.description, amount: Number(x.amount) }));
+    const pending = mine.flatMap((l) => l.inst.filter((i) => isOpen(l, i) && i.due_date <= to).map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name, due: i.due_date, amount: remainOf(i) })));
+    return { owner: { full_name: o.full_name, iban: o.iban || "" }, property: P ? { name: P.name, pct: Number(P.mgmt_fee_pct) } : null, from, to, lines, expenses, pending, note: f.note.value.trim(), issued: editDoc?.data?.s?.issued || today };
+  };
+  const drawExp = () => {
+    const xs = data.expenses.filter(inPeriod).sort((a, b) => a.spent_on.localeCompare(b.spent_on));
+    $("#expl").innerHTML = !f.owner.value ? "" : xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}</small></span><b class="ltr">${sar(x.amount)}</b>${M && !locked ? '<button class="btn ghost sm" type="button" data-delx>حذف</button>' : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:12.5px;margin:0 0 8px">لا توجد مصروفات في هذه الفترة.</p>';
+    $$("[data-delx]", f).forEach((b) => b.addEventListener("click", () => {
+      const x = data.expenses.find((e) => e.id === b.closest("li").dataset.id);
+      deleteItemDialog("pm_owner_expenses", x.id, `المصروف «${x.description}» (${sar(x.amount)} ر.س)`, () => { data.expenses = data.expenses.filter((e) => e.id !== x.id); draw(); });
+    }));
   };
   const draw = () => {
+    drawExp();
     const s = compute();
     stage.replaceChildren(s ? renderStatement(s) : Object.assign(document.createElement("div"), { className: "empty", textContent: "اختر المالك والفترة" }));
     const k = Math.min(1, (paper.clientWidth - 36) / 793.7);
-    if (s) { stage.style.cssText = `width:793.7px;transform:scale(${k})`; paper.style.height = 1122.5 * k + 36 + "px"; } else { stage.style.cssText = ""; paper.style.height = ""; }
+    if (s) { stage.style.cssText = `width:793.7px;transform:scale(${k})`; paper.style.height = stage.firstChild.offsetHeight * k + 36 + "px"; } else { stage.style.cssText = ""; paper.style.height = ""; }
   };
-  f.addEventListener("input", draw); draw();
+  fillProps();
+  f.owner.addEventListener("change", () => { fillProps(); draw(); });
+  f.addEventListener("input", (e) => { if (!String(e.target.name).startsWith("exp_")) draw(); });
+  draw();
   $("#addExp")?.addEventListener("click", async (e) => {
-      const B = e.currentTarget;
+    const B = e.currentTarget;
     const amt = Number(String(f.exp_amt.value).replace(/[,\s]/g, ""));
     if (!f.owner.value || !f.exp_desc.value.trim() || !(amt > 0) || !f.exp_date.value) return toast("اختر المالك واكتب البيان والمبلغ والتاريخ", true);
     busy(B, true);
-    try { const r = await store.pm.insert("pm_owner_expenses", { owner_id: f.owner.value, spent_on: f.exp_date.value, description: f.exp_desc.value.trim(), amount: amt }); data.expenses.push(r); f.exp_desc.value = f.exp_amt.value = ""; draw(); toast("أُضيف المصروف"); }
-    catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+    try {
+      const r = await store.pm.insert("pm_owner_expenses", { owner_id: f.owner.value, property_id: f.prop.value || null, spent_on: f.exp_date.value, description: f.exp_desc.value.trim(), amount: amt });
+      data.expenses.push(r); f.exp_desc.value = f.exp_amt.value = ""; draw(); toast("أُضيف المصروف");
+    } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+  });
+  const pdf = async (s, op) => downloadBlob(await renderToPdf(renderStatement(s, op), { size: "a4", ref: `Statement ${s.from} ${s.to}` }), `${op.draft ? "مسودة " : ""}كشف حساب ${s.owner.full_name} ${s.from} - ${s.to}.pdf`);
+  $("#save")?.addEventListener("click", async (e) => {
+    const B = e.currentTarget;
+    const s = compute(); if (!s) return toast("اختر المالك", true);
+    if (!s.from || !s.to || s.to < s.from) return toast("حدد الفترة", true);
+    const row = { property_id: f.prop.value || null, period_from: s.from, period_to: s.to, title: `كشف حساب ${s.owner.full_name}${s.property ? ` · ${s.property.name}` : ""}`,
+      net: stmtTotals(s).net, data: { in: { owner: f.owner.value, prop: f.prop.value, from: s.from, to: s.to, note: s.note }, s } };
+    busy(B, true);
+    try {
+      if (editDoc) await store.pm.update("pm_owner_docs", editDoc.id, row);
+      else await store.pm.insert("pm_owner_docs", { owner_id: f.owner.value, kind: "statement", status: "issued", ...row });
+      toast(editDoc ? "حُفظ التعديل" : "صدر الكشف وحُفظ في السجل");
+      const op = await askPdf({ title: "تنزيل كشف حساب المالك" });
+      if (op) await pdf(s, op);
+      location.hash = "#pm-docs";
+    } catch (x) { toast(errText(x), true); busy(B, false); }
   });
   $("#dl").addEventListener("click", async (e) => {
-      const B = e.currentTarget;
-    const s = compute(); if (!s) return toast("اختر المالك", true);
+    const B = e.currentTarget;
+    const s = locked ? editDoc.data.s : compute(); if (!s) return toast("اختر المالك", true);
     const op = await askPdf({ title: "تنزيل كشف حساب المالك" }); if (!op) return;
     busy(B, true);
-    try { const blob = await renderToPdf(renderStatement(s, op), { size: "a4", ref: `Statement ${s.from} ${s.to}` }); downloadBlob(blob, `${op.draft ? "مسودة " : ""}كشف حساب ${s.owner.full_name} ${s.from} - ${s.to}.pdf`); }
-    catch (x) { toast(errText(x), true); } finally { busy(B, false); }
+    try { await pdf(s, op); } catch (x) { toast(errText(x), true); } finally { busy(B, false); }
   });
 }
 

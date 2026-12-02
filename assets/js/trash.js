@@ -9,7 +9,7 @@ import { renderToPdf, pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
 
 const DOC_LABEL = { receipt: "سند قبض", payment: "سند صرف", contract: "عقد / نموذج", invoice: "فاتورة" };
-export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي", pm_leases: "عقد إيجار", drafts: "مسودة", staff_files: "مستند موظف", pm_ejar_payments: "سداد عبر إيجار" };
+export const ITEM_LABEL = { org_reminders: "تذكير مهم", fin_deals: "صفقة وعمولة", fin_entries: "قيد في الدفتر", pm_owner_expenses: "مصروف على عقار مالك", gl_entries: "قيد في دفتر المدير المالي", pm_leases: "عقد إيجار", drafts: "مسودة", staff_files: "مستند موظف", pm_ejar_payments: "سداد عبر إيجار", pm_properties: "عقار مُدار", pm_owner_docs: "كشف أو تقرير مالك" };
 const FIELD = {
   title: "العنوان", description: "البيان", name: "الاسم", category: "النوع", amount: "المبلغ", debit: "مدين", credit: "دائن", entry_date: "التاريخ", spent_on: "التاريخ",
   deal_date: "التاريخ", deal_type: "نوع الصفقة", client: "العميل", deal_value: "قيمة الصفقة", commission: "العمولة", employee_pct: "نسبة الموظف", note: "ملاحظة", notes: "ملاحظات",

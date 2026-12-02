@@ -10,6 +10,7 @@ import { contractRoutes, contractReminders, TEMPLATES } from "./contracts.js";
 import { financeRoutes, linkPaidDeal, PAY_PREFILL_KEY } from "./finance.js";
 import { activityRoutes } from "./activity.js";
 import { ownerRoutes } from "./owners.js";
+import { propRoutes } from "./pm-props.js";
 import { accountingRoutes } from "./accounting.js";
 import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./trash.js";
 import { glRoutes } from "./ledger-private.js";
@@ -38,7 +39,11 @@ const NAV = [
   { href: "#pm", label: "عقود الإيجار", ic: "key", perm: ["pm.view"] },
   { href: "#pm-dues", label: "الدفعات والتحصيل", ic: "rcv", perm: ["pm.view"] },
   { href: "#pm-people", label: "الملاك والمستأجرون", ic: "staff", perm: ["pm.view"] },
+  { href: "#pm-report", label: "التقرير الدوري للمالك", ic: "inv", perm: ["pm.view"] },
   { href: "#pm-statement", label: "كشف حساب مالك", ic: "stm", perm: ["pm.view"] },
+  { grp: "إدارة الأملاك" },
+  { href: "#pm-props", label: "العقارات المُدارة", ic: "home", perm: ["pm.view"] },
+  { href: "#pm-docs", label: "سجل الكشوفات والتقارير", ic: "ctr", perm: ["pm.view"] },
   { grp: "المستندات" },
   { href: "#receipts", label: "سندات القبض", ic: "rcv", perm: ["receipts.create", "receipts.view_all"] },
   { href: "#payments", label: "سندات الصرف", ic: "pay", perm: ["payments.create", "receipts.view_all"] },
@@ -79,6 +84,7 @@ const routes = {
   ...financeRoutes,
   ...activityRoutes,
   ...ownerRoutes,
+  ...propRoutes,
   ...accountingRoutes,
   ...trashRoutes,
   ...glRoutes,

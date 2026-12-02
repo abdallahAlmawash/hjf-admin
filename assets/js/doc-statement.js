@@ -21,12 +21,21 @@ export function docHeader(base = "assets/") {
     <div class="rule"></div>`;
 }
 
+/** المجاميع: الأتعاب لكل دفعة حسب عقارها (لا أتعاب لعقد بدون إدارة أملاك) */
+export function stmtTotals(s) {
+  const r = (x) => Math.round(x * 100) / 100;
+  const gross = r(s.lines.reduce((a, x) => a + Number(x.amount), 0));
+  const fee = r(s.lines.reduce((a, x) => a + (x.fee != null ? Number(x.fee) : (Number(x.amount) * Number(s.owner?.mgmt_fee_pct || 0)) / 100), 0));
+  const exp = r(s.expenses.reduce((a, x) => a + Number(x.amount), 0));
+  const pcts = [...new Set(s.lines.map((x) => Number(x.pct ?? s.owner?.mgmt_fee_pct ?? 0)).filter((x) => x > 0))];
+  return { gross, fee, exp, net: r(gross - fee - exp), pcts };
+}
+
 export function renderStatement(s, opt = {}) {
-  const o = s.owner, pct = Number(o.mgmt_fee_pct || 0);
-  const gross = s.lines.reduce((a, x) => a + x.amount, 0);
-  const fee = Math.round(gross * pct) / 100;
-  const exp = s.expenses.reduce((a, x) => a + Number(x.amount), 0);
-  const net = gross - fee - exp;
+  const o = s.owner;
+  const { gross, fee, exp, net, pcts } = stmtTotals(s);
+  const pctTxt = s.property ? `${s.property.pct}%` : pcts.length === 1 ? `${pcts[0]}%` : pcts.length ? "حسب العقار" : "لا يوجد";
+  const feeCol = s.lines.some((x) => Number(x.fee) > 0);
   const el = document.createElement("div");
   el.className = "doc a4p";
   el.setAttribute("dir", "rtl");
@@ -39,14 +48,14 @@ export function renderStatement(s, opt = {}) {
     </div>
     <div class="box2">
       <div><span>المالك</span><b>${esc(o.full_name)}</b></div>
-      <div><span>أتعاب الإدارة</span><b class="ltr">${pct}%</b></div>
+      <div><span>${s.property ? "العقار" : "أتعاب الإدارة"}</span><b>${s.property ? `${esc(s.property.name)} <small class="ltr">(${pctTxt})</small>` : `<span class="ltr">${pctTxt}</span>`}</b></div>
       <div><span>الآيبان</span><b class="ltr">${esc(o.iban || "—")}</b></div>
     </div>
 
     <h3 class="sec">الإيجارات المحصّلة</h3>
-    <table class="dt"><thead><tr><th>العقار / الوحدة</th><th>المستأجر</th><th>الاستحقاق</th><th>التحصيل</th><th>السند</th><th class="n">المبلغ</th></tr></thead><tbody>
-    ${s.lines.length ? s.lines.map((x) => `<tr><td>${esc(x.unit)}</td><td>${esc(x.tenant)}</td><td class="ltr">${greg(x.due)}</td><td class="ltr">${greg(x.paid)}</td><td class="ltr">${esc(x.ref)}</td><td class="n ltr">${sar(x.amount)}</td></tr>`).join("")
-      : '<tr><td colspan="6" class="none">لا توجد إيجارات محصّلة في هذه الفترة</td></tr>'}
+    <table class="dt"><thead><tr><th>العقار / الوحدة</th><th>المستأجر</th><th>الاستحقاق</th><th>التحصيل</th><th>السند</th>${feeCol ? '<th class="n">الأتعاب</th>' : ""}<th class="n">المبلغ</th></tr></thead><tbody>
+    ${s.lines.length ? s.lines.map((x) => `<tr><td>${esc(x.unit)}</td><td>${esc(x.tenant)}</td><td class="ltr">${greg(x.due)}</td><td class="ltr">${greg(x.paid)}</td><td class="ltr">${esc(x.ref)}</td>${feeCol ? `<td class="n ltr">${Number(x.fee) ? `${sar(x.fee)} <small>(${x.pct}%)</small>` : "—"}</td>` : ""}<td class="n ltr">${sar(x.amount)}</td></tr>`).join("")
+      : `<tr><td colspan="${feeCol ? 7 : 6}" class="none">لا توجد إيجارات محصّلة في هذه الفترة</td></tr>`}
     </tbody></table>
 
     ${s.expenses.length ? `<h3 class="sec">المصروفات</h3><table class="dt"><thead><tr><th>التاريخ</th><th>البيان</th><th class="n">المبلغ</th></tr></thead><tbody>
@@ -54,7 +63,7 @@ export function renderStatement(s, opt = {}) {
 
     <table class="tot">
       <tr><td>إجمالي المحصّل</td><td class="ltr">${sar(gross)}</td></tr>
-      <tr><td>يُخصم: أتعاب الإدارة (${pct}%)</td><td class="ltr">(${sar(fee)})</td></tr>
+      ${fee ? `<tr><td>يُخصم: أتعاب الإدارة (${pctTxt})</td><td class="ltr">(${sar(fee)})</td></tr>` : ""}
       ${exp ? `<tr><td>يُخصم: المصروفات</td><td class="ltr">(${sar(exp)})</td></tr>` : ""}
       <tr class="net"><td>الصافي المستحق للمالك</td><td class="ltr">${sar(net)} <small>ر.س</small></td></tr>
     </table>
@@ -62,6 +71,7 @@ export function renderStatement(s, opt = {}) {
     ${s.pending.length ? `<h3 class="sec">دفعات مستحقة لم تُحصَّل حتى نهاية الفترة</h3><table class="dt"><thead><tr><th>العقار / الوحدة</th><th>المستأجر</th><th>الاستحقاق</th><th class="n">المبلغ</th></tr></thead><tbody>
       ${s.pending.map((x) => `<tr><td>${esc(x.unit)}</td><td>${esc(x.tenant)}</td><td class="ltr">${greg(x.due)}</td><td class="n ltr">${sar(x.amount)}</td></tr>`).join("")}</tbody></table>` : ""}
 
+    ${s.note ? `<h3 class="sec">ملاحظة</h3><p style="margin:0 0 4mm;font-size:3.3mm;line-height:1.7">${esc(s.note).replace(/\n/g, "<br>")}</p>` : ""}
     <footer class="ft a4">
       <div class="sig">المدير المالي<small>${esc(COMPANY.accountant || "")}</small></div>
       <div class="sig">المدير العام<small></small></div>

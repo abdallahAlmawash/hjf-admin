@@ -25,6 +25,7 @@ export async function viewHome(me) {
   const seePm = can(me, "pm.view"), seeFin = can(me, "finance.view"), seeGl = can(me, "ledger.private") || can(me, "ledger.view"), seeBin = can(me, "docs.restore");
 
   const seeDraft = can(me, "receipts.create") || can(me, "payments.create") || can(me, "contracts.create"), seeSF = can(me, "staff.files");
+  const odocs = can(me, "pm.view") ? await ok(store.pm.list("pm_owner_docs")).then((a) => (a || []).filter((d) => d.status === "issued")) : null;
   const [rc, py, ct, pm, org, fin, gl, bin, deals, drafts, sfiles, staff] = await Promise.all([
     seeDocs ? ok(store.listDocuments({ type: "receipt" })) : null,
     seePay ? ok(store.listDocuments({ type: "payment" })) : null,
@@ -151,6 +152,13 @@ export async function viewHome(me) {
     const un = deals.filter((d) => !d.paid_ref && Number(d.commission) > 0 && Number(d.employee_pct) > 0);
     if (un.length) A("warn", `عمولات موظفين مستحقة لم تُصرف: ${sar(sum(un, (d) => Math.round(Number(d.commission) * Number(d.employee_pct)) / 100))} ر.س`, `${un.length} صفقة`, "#finance-commissions");
   }
+  if (pm && can(me, "pm.view")) {
+    (pm.props || []).filter((p) => p.status === "active" && p.contract_end && daysBetween(today, p.contract_end) <= 60).forEach((p) => {
+      const n = daysBetween(today, p.contract_end);
+      A(n < 0 ? "bad" : "warn", `عقد إدارة ${p.name} ${n < 0 ? `انتهى منذ ${-n} يوم` : `ينتهي بعد ${n} يوم`}`, `${p.owner?.full_name || ""} · جدّده أو غيّر حالة العقار`, `#pm-props~${p.owner_id}`);
+    });
+  }
+  if (odocs?.length) A("warn", `${odocs.length} كشف أو تقرير صدر ولم يُسلَّم للمالك`, "سلّمه للمالك ثم علّمه «سُلِّم» من السجل", "#pm-docs");
   if (fin && fin.trustBalance > 0.009) A("warn", `أمانات ملاك لدينا: ${sar(fin.trustBalance)} ر.س`, "إيجارات محصّلة لم تُحوَّل للملاك بعد", "#pm-statement");
   const myDrafts = (drafts || []).filter((d) => d.created_by === me.id);
   if (myDrafts.length) A("warn", `${myDrafts.length} مسودة غير مكتملة`, myDrafts.slice(0, 3).map((d) => `${draftKind(d)}: ${d.title}`).join("، "), myDrafts.length === 1 ? draftHref(myDrafts[0]) : "#drafts");
