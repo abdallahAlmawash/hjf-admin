@@ -506,3 +506,35 @@ b,strong,.t .ref,.t .amt{font-weight:700}
 .seg.usage label span{min-width:90px;text-align:center}
 @media (max-width:700px){.fu-add{flex-wrap:wrap}.fu-add select{flex:1 1 100%}}
 .grid2 > div{min-width:0}
+
+/* ---------- الرئيسية: نظرة شاملة ---------- */
+a.stat{color:inherit;text-decoration:none;transition:background .15s}
+a.stat:hover{background:rgba(255,255,255,.06)}
+.ovgrid{display:grid;grid-template-columns:1.45fr 1fr;gap:20px;align-items:start}
+.ovgrid .col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.ovgrid .panel + .panel{margin-top:0}
+.ov header .more{font-size:13px;font-weight:600;text-decoration:none;color:var(--burgundy, #6B1E2B);margin-inline-start:10px}
+.ov header .cnt{font-size:12.5px}
+.minis{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line-2)}
+.mini{flex:1 1 120px;padding:11px 14px;text-decoration:none;color:inherit;border-inline-start:1px solid var(--line-2);border-top:1px solid var(--line-2);margin:-1px 0 0 -1px}
+.mini:hover{background:#FBF4EA}
+.mini span{display:block;font-size:12px;color:var(--muted)}
+.mini b{display:block;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px}
+.mini b small{display:block;font-size:11.5px;font-weight:500;color:var(--muted)}
+.mini.warn b{color:#8A5A12}
+.mini.bad b{color:var(--red)}
+.t.click tbody tr{cursor:pointer}
+.t.click tbody tr:hover td{background:#FBF4EA}
+.t.click a{color:inherit;text-decoration:none;font-weight:600}
+.ovlist{list-style:none;margin:0;padding:4px 16px 10px}
+.ovlist li{padding:8px 0;border-bottom:1px dashed var(--line-2)}
+.ovlist li:last-child{border:0}
+.ovlist a{font-weight:600;text-decoration:none;color:var(--ink)}
+.ovlist small{display:block;color:var(--muted);font-size:12.5px}
+.ovnote{margin:10px 16px 12px;font-size:13px}
+.ovnote a{color:var(--burgundy, #6B1E2B)}
+.rem li.warn i{background:#C9962E}
+.rem li.info i{background:#8A9AA8}
+.linkbtn{display:block;width:100%;padding:10px;border:0;border-top:1px solid var(--line-2);background:none;font:inherit;font-size:13px;font-weight:600;color:var(--burgundy, #6B1E2B);cursor:pointer}
+.amt.neg{color:var(--red)}
+@media (max-width:1100px){.ovgrid{grid-template-columns:1fr}}

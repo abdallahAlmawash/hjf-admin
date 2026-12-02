@@ -68,9 +68,9 @@ export async function loadAll() {
 }
 
 /* ---------- التذكيرات (تُستخدم في الرئيسية) ---------- */
-export async function pmReminders() {
+export async function pmReminders(pre) {
   const today = riyadhToday();
-  const { leases } = await loadAll();
+  const { leases } = pre || (await loadAll());
   const out = [];
   for (const l of leases) {
     const href = `#lease~${l.id}`, who = l.tenant?.full_name || "";
@@ -166,7 +166,7 @@ function collect(l, i) {
 }
 
 const waLink = (l, i) => l.tenant?.phone ? `https://wa.me/${esc(l.tenant.phone)}?text=${encodeURIComponent(`السلام عليكم ${l.tenant.full_name}، نذكّركم بدفعة الإيجار المستحقة بتاريخ ${fmtDate(i.due_date)} بمبلغ ${sar(remainOf(i))} ريال عن ${l.unit_label}${i.grace_until ? `، وتنتهي مهلة السداد في ${fmtDate(i.grace_until)}` : ""}. شركة هجف العقارية`)}` : "";
-const instStatus = (l, i, today) => {
+export const instStatus = (l, i, today) => {
   const pd = paidAmt(i), rem = remainOf(i);
   if (rem <= 0.009) return '<span class="tag ok">مدفوعة</span>';
   if (!isOpen(l, i)) return '<span class="tag">ساقطة بإنهاء العقد</span>';

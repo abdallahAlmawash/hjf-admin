@@ -13,6 +13,7 @@ import { ownerRoutes } from "./owners.js";
 import { accountingRoutes } from "./accounting.js";
 import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./trash.js";
 import { glRoutes } from "./ledger-private.js";
+import { viewHome as homeView } from "./home.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -63,8 +64,8 @@ function drawNav(path) {
 
 const routes = {
   home: viewHome,
-  receipts: (m) => viewReceipts(m, "receipt"),
-  payments: (m) => viewReceipts(m, "payment"),
+  receipts: (m, a) => viewReceipts(m, "receipt", a),
+  payments: (m, a) => viewReceipts(m, "payment", a),
   "receipt-new": (m) => viewNewReceipt(m, "receipt"),
   "payment-new": (m) => viewNewReceipt(m, "payment"),
   staff: viewStaff,
@@ -97,46 +98,7 @@ async function route() {
 /* ------------------------------------------------------------------ */
 /* الرئيسية                                                             */
 /* ------------------------------------------------------------------ */
-async function viewHome() {
-  setHead(`مرحباً، ${me.full_name.split(" ")[0]}`, hijri(riyadhToday()) + " هـ · " + greg(riyadhToday()) + " م",
-    can(me, "receipts.create") ? `<a class="btn" href="#receipt-new">${icon("plus")}سند قبض جديد</a>` : "", ROLES[me.role] || "");
-  const canSee = can(me, "receipts.create") || can(me, "receipts.view_all");
-  const rows = canSee ? await store.listDocuments({ type: "receipt" }) : [];
-  const remOn = can(me, "pm.view") || can(me, "contracts.create");
-  const rem = remOn ? [...(can(me, "pm.view") ? [...(await orgReminders()), ...(await pmReminders())] : []), ...(await contractReminders())].sort((a, b) => (a.kind === "late") === (b.kind === "late") ? a.sort - b.sort : a.kind === "late" ? -1 : 1) : [];
-  const today = riyadhToday(), month = today.slice(0, 7);
-  const live = rows.filter((r) => r.status !== "void");
-  const sum = (a) => a.reduce((s, r) => s + Number(r.amount || 0), 0);
-  const tToday = live.filter((r) => r.issue_date === today), tMonth = live.filter((r) => r.issue_date.startsWith(month));
-  const voidM = rows.filter((r) => r.status === "void" && r.issue_date.startsWith(month));
-  view.innerHTML = `
-    <div class="stats">
-      <div class="stat"><span>مقبوضات اليوم</span><b>${sar(sum(tToday))}<small>ر.س</small></b></div>
-      <div class="stat"><span>سندات اليوم</span><b>${tToday.length}</b></div>
-      <div class="stat"><span>مقبوضات ${new Intl.DateTimeFormat("ar-SA-u-ca-gregory", { month: "long" }).format(new Date())}</span><b>${sar(sum(tMonth))}<small>ر.س</small></b></div>
-      <div class="stat"><span>سندات ملغاة هذا الشهر</span><b>${voidM.length}</b></div>
-    </div>
-    <div class="grid2">
-      <section class="panel">
-        <header><h2>آخر سندات القبض</h2><div class="sp"></div>${canSee ? '<a class="btn ghost sm" href="#receipts">عرض الكل</a>' : ""}</header>
-        ${receiptTable(rows.slice(0, 8), { compact: true })}
-      </section>
-      <div style="display:flex;flex-direction:column;gap:20px">
-      ${remOn ? `<section class="panel"><header><h2>تذكيرات مهمة</h2><div class="sp"></div><span class="muted" style="font-size:12.5px">${rem.length}</span></header>
-        ${rem.length ? `<ul class="rem">${rem.slice(0, 10).map((r) => `<li class="${r.kind}"><i></i><div><a href="${r.href}">${esc(r.text)}</a><small>${esc(r.sub)}</small></div></li>`).join("")}</ul>` : '<div class="empty">لا توجد تذكيرات الآن</div>'}
-      </section>` : ""}
-      <section class="panel">
-        <header><h2>القوالب</h2></header>
-        <table class="t"><tbody>
-          <tr><td><b>سند قبض</b><br><span class="muted" style="font-size:13px">A5 أفقي · تفقيط تلقائي · رمز تحقق</span></td><td class="acts">${can(me, "receipts.create") ? '<a class="btn sec sm" href="#receipt-new">إنشاء</a>' : ""}</td></tr>
-          <tr><td><b>سند صرف</b><br><span class="muted" style="font-size:13px">A5 أفقي · للمصروفات وتحويلات الملاك والعمولات</span></td><td class="acts">${can(me, "payments.create") ? '<a class="btn sec sm" href="#payment-new">إنشاء</a>' : ""}</td></tr>
-          ${TEMPLATES.map(({ id, title: l }) =>
-            `<tr><td>${l}</td><td class="acts">${can(me, "contracts.create") ? `<a class="btn sec sm" href="#contract-${id}">إنشاء</a>` : ""}</td></tr>`).join("")}
-        </tbody></table>
-      </section></div>
-    </div>`;
-  bindReceiptActions(rows);
-}
+function viewHome() { return homeView(me); }
 
 /* ------------------------------------------------------------------ */
 /* سندات القبض: القائمة                                                 */
@@ -178,7 +140,7 @@ async function downloadReceipt(row, btn) {
   finally { busy(btn, false); }
 }
 
-async function viewReceipts(_m, type = "receipt") {
+async function viewReceipts(_m, type = "receipt", arg) {
   const V = VOUCHER[type];
   setHead(V.plural, "المستندات", can(me, V.perm) ? `<a class="btn" href="${V.create}">${icon("plus")}${V.title} جديد</a>` : "");
   const rows = await store.listDocuments({ type });
@@ -201,6 +163,7 @@ async function viewReceipts(_m, type = "receipt") {
     bindReceiptActions(f);
   };
   ["q", "fm", "mo", "fs"].forEach((id) => $("#" + id).addEventListener("input", draw));
+  if (arg) $("#q").value = arg;
   draw();
 }
 

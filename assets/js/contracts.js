@@ -71,11 +71,11 @@ export async function contractReminders() {
     const x = expiryOf(r); if (!x) continue;
     const name = `${byId[r.data.tpl].title} مع ${r.party_name}`;
     if (x.noticeBy && x.noticeDays >= 0 && x.noticeDays <= 14)
-      out.push({ kind: "soon", sort: x.noticeDays, href: "#contracts", text: `آخر موعد لإشعار عدم التجديد بعد ${x.noticeDays} يوم`, sub: `${name} · ${r.ref_no} · يتجدد تلقائياً في ${fmtDate(x.end)}` });
+      out.push({ kind: "soon", sort: x.noticeDays, href: `#contracts~${encodeURIComponent(r.ref_no)}`, text: `آخر موعد لإشعار عدم التجديد بعد ${x.noticeDays} يوم`, sub: `${name} · ${r.ref_no} · يتجدد تلقائياً في ${fmtDate(x.end)}` });
     else if (x.renew && x.days >= 0 && x.days <= x.warn)
-      out.push({ kind: "soon", sort: x.days, href: "#contracts", text: `${name.split(" مع ")[0]} يتجدد تلقائياً خلال ${x.days} يوم`, sub: `${r.party_name} · ${r.ref_no} · فات موعد إشعار عدم التجديد` });
+      out.push({ kind: "soon", sort: x.days, href: `#contracts~${encodeURIComponent(r.ref_no)}`, text: `${name.split(" مع ")[0]} يتجدد تلقائياً خلال ${x.days} يوم`, sub: `${r.party_name} · ${r.ref_no} · فات موعد إشعار عدم التجديد` });
     else if (x.days >= -7 && x.days <= x.warn)
-      out.push({ kind: x.days < 0 ? "late" : "soon", sort: x.days, href: "#contracts",
+      out.push({ kind: x.days < 0 ? "late" : "soon", sort: x.days, href: `#contracts~${encodeURIComponent(r.ref_no)}`,
         text: x.days < 0 ? `${x.label}: انتهى منذ ${-x.days} يوم` : x.days === 0 ? `${x.label} اليوم` : `${x.label} خلال ${x.days} يوم`,
         sub: `${name} · ${r.ref_no} · ${fmtDate(x.end)}` });
   }
@@ -96,7 +96,7 @@ const draftKey = (id) => `hjf_contract_draft_${id}`;
 /* ================================================================== */
 /* الأرشيف                                                             */
 /* ================================================================== */
-async function viewArchive(me) {
+async function viewArchive(me, arg) {
   setHead("العقود والنماذج", "المستندات");
   const rows = await store.listDocuments({ type: "contract" });
   // آخر طلب توقيع إلكتروني لكل عقد
@@ -133,6 +133,7 @@ async function viewArchive(me) {
     $$("[data-act]", view).forEach((b) => b.addEventListener("click", () => act(me, b, f.find((r) => r.id === b.closest("tr").dataset.id))));
   };
   ["q", "ft", "fs"].forEach((id) => $("#" + id).addEventListener("input", draw));
+  if (arg) $("#q").value = arg;
   draw();
 }
 
