@@ -63,7 +63,7 @@ export function renderStatement(s, opt = {}) {
       ${s.pending.map((x) => `<tr><td>${esc(x.unit)}</td><td>${esc(x.tenant)}</td><td class="ltr">${greg(x.due)}</td><td class="n ltr">${sar(x.amount)}</td></tr>`).join("")}</tbody></table>` : ""}
 
     <footer class="ft a4">
-      <div class="sig">المحاسب<small>${esc(COMPANY.accountant || "")}</small></div>
+      <div class="sig">المدير المالي<small>${esc(COMPANY.accountant || "")}</small></div>
       <div class="sig">المدير العام<small></small></div>
       ${opt.draft || opt.stamp === false ? `<div class="sig stamp">الختم</div>` : `<div class="sig stamp on"><img src="${opt.base ?? "assets/"}img/stamp.png" alt="ختم الشركة"></div>`}
     </footer>

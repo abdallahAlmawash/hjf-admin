@@ -6,9 +6,9 @@ import { draftMark } from "./draft-mark.js";
 export const METHODS = { cash: "نقداً", transfer: "تحويل بنكي", cheque: "شيك", card: "شبكة / مدى" };
 export const VOUCHER = {
   receipt: { title: "سند قبض", en: "RECEIPT VOUCHER", plural: "سندات القبض", party: "استلمنا من المكرم/ة", partyShort: "استلمنا من", partyEn: "Received from",
-    partyLegend: "المستلَم منه", perm: "receipts.create", list: "#receipts", create: "#receipt-new", prefix: "RCV", sigs: [["المستلم عن الشركة", "issuer"], ["المحاسب", "acct"]] },
+    partyLegend: "المستلَم منه", perm: "receipts.create", list: "#receipts", create: "#receipt-new", prefix: "RCV", sigs: [["المستلم عن الشركة", "issuer"], ["المدير المالي", "acct"]] },
   payment: { title: "سند صرف", en: "PAYMENT VOUCHER", plural: "سندات الصرف", party: "صرفنا إلى المكرم/ة", partyShort: "صرفنا إلى", partyEn: "Paid to",
-    partyLegend: "المصروف له", perm: "payments.create", list: "#payments", create: "#payment-new", prefix: "PAY", sigs: [["المحاسب", "acct"], ["توقيع المستلم", ""]] },
+    partyLegend: "المصروف له", perm: "payments.create", list: "#payments", create: "#payment-new", prefix: "PAY", sigs: [["المدير المالي", "acct"], ["توقيع المستلم", ""]] },
 };
 export const PAY_PURPOSES = ["تحويل صافي إيجار لمالك", "صيانة", "مصروف تشغيلي", "عمولة موظف", "عمولة وسيط متعاون", "رواتب", "إعادة مبلغ تأمين", "أخرى"];
 export const PURPOSES = [
