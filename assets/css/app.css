@@ -538,3 +538,4 @@ a.stat:hover{background:rgba(255,255,255,.06)}
 .linkbtn{display:block;width:100%;padding:10px;border:0;border-top:1px solid var(--line-2);background:none;font:inherit;font-size:13px;font-weight:600;color:var(--burgundy, #6B1E2B);cursor:pointer}
 .amt.neg{color:var(--red)}
 @media (max-width:1100px){.ovgrid{grid-template-columns:1fr}}
+.linkx{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--burgundy, #6B1E2B);text-decoration:underline;cursor:pointer}

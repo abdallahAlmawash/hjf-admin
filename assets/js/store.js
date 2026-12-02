@@ -197,10 +197,10 @@ function demoStore() {
     if (!d) throw new AppError("bad", "السند غير موجود");
     if (d.created_by !== u.id && !can(u, "pm.manage")) throw new AppError("forbidden", "لا تملك الصلاحية");
     const i = (pm.pm_installments || []).find((x) => x.id === iid); if (!i) throw new AppError("bad", "الدفعة غير موجودة");
-    if (i.ejar_paid_on) throw new AppError("bad", "هذه الدفعة مسجلة كمسددة عبر إيجار. تراجع عن ذلك أولاً إن كان التحصيل عن طريقنا");
+    const ejarSum = (pm.pm_ejar_payments || []).filter((e) => e.installment_id === iid).reduce((s, e) => s + Number(e.amount), 0);
     pm.pm_inst_payments ||= [];
     if (pm.pm_inst_payments.some((p) => p.receipt_ref === ref)) throw new AppError("bad", "هذا السند مربوط بدفعة أخرى");
-    const paid = i.paid_amount != null ? Number(i.paid_amount) : i.paid_at ? Number(i.amount) : 0, remaining = Number(i.amount) - paid;
+    const paid = i.paid_amount != null ? Number(i.paid_amount) : i.paid_at ? Number(i.amount) : 0, remaining = Number(i.amount) - paid - ejarSum;
     if (remaining <= 0.009) throw new AppError("bad", "الدفعة مسددة بالكامل");
     if (Number(d.amount) > remaining + 0.009) throw new AppError("bad", `مبلغ السند (${d.amount}) أكبر من المتبقي على الدفعة (${remaining})`);
     pm.pm_inst_payments.push({ id: crypto.randomUUID(), installment_id: iid, receipt_ref: ref, amount: Number(d.amount), paid_on: d.issue_date, created_at: new Date().toISOString() });
@@ -379,12 +379,26 @@ function demoStore() {
         }
         Object.assign(r, patch); if (table === "fin_entries") glFromEntry(db, r); save(db); return r;
       },
-      async ejarPaid(id, date, undo = false) {
-        const u = need("pm.manage"); const db = load(); const i = (db.pm?.pm_installments || []).find((x) => x.id === id);
+      async ejarPaid(id, amount, date) {
+        const u = need("pm.manage"); const db = load(); const pm = db.pm; const i = (pm?.pm_installments || []).find((x) => x.id === id);
         if (!i) throw new AppError("bad", "الدفعة غير موجودة");
-        if (undo) { if (!i.ejar_paid_on) throw new AppError("bad", "الدفعة غير مسجلة كمسددة عبر إيجار"); i.ejar_paid_on = null; i.ejar_marked_by = null; }
-        else { if (i.ejar_paid_on) throw new AppError("bad", "الدفعة مسجلة مسبقاً كمسددة عبر إيجار"); if (!date || date > riyadhToday()) throw new AppError("bad", "تاريخ السداد غير صحيح"); i.ejar_paid_on = date; i.ejar_marked_by = u.id; }
-        audit(db, undo ? "pm.ejar_undo" : "pm.ejar_paid", ""); save(db);
+        const L = (pm.pm_ejar_payments ||= []);
+        const paid = (pm.pm_inst_payments || []).filter((p) => p.installment_id === id).reduce((s, p) => s + Number(p.amount), 0) || (i.paid_at && !Number(i.paid_amount) ? Number(i.amount) : 0);
+        const rem = Math.round((Number(i.amount) - paid - L.filter((e) => e.installment_id === id).reduce((s, e) => s + Number(e.amount), 0)) * 100) / 100;
+        if (rem <= 0.009) throw new AppError("bad", "الدفعة مسددة بالكامل");
+        const amt = amount ?? rem;
+        if (!(amt > 0)) throw new AppError("bad", "اكتب المبلغ المسدد");
+        if (amt > rem + 0.009) throw new AppError("bad", `المبلغ (${amt}) أكبر من المتبقي على الدفعة (${rem})`);
+        if (date && date > riyadhToday()) throw new AppError("bad", "تاريخ السداد في المستقبل");
+        L.push({ id: crypto.randomUUID(), installment_id: id, amount: Math.round(amt * 100) / 100, paid_on: date || null, created_by: u.id, created_at: new Date().toISOString() });
+        audit(db, "pm.ejar_paid", ""); save(db);
+      },
+      async ejarUndo(pid) {
+        const u = need("pm.manage"); const db = load(); const L = db.pm?.pm_ejar_payments || []; const k = L.findIndex((e) => e.id === pid);
+        if (k < 0) throw new AppError("bad", "السداد غير موجود");
+        const [old] = L.splice(k, 1);
+        (db.trash ||= []).unshift({ id: crypto.randomUUID(), src_table: "pm_ejar_payments", src_id: pid, title: "", payload: old, reason_code: "تراجع عن سداد عبر إيجار", reason: "سُجّل بالخطأ", deleted_by: u.id, deleted_at: new Date().toISOString() });
+        save(db);
       },
     },
     /* المسودات */
@@ -615,7 +629,8 @@ function supaStore() {
         if (table === "pm_installments") return check(await sb.rpc("mark_installment_paid", { p_id: id, p_ref: patch.receipt_ref }));
         return check(await sb.from(table).update(patch).eq("id", id).select().single());
       },
-      async ejarPaid(id, date, undo = false) { return check(await sb.rpc("mark_installment_ejar", { p_id: id, p_date: date, p_undo: undo })); },
+      async ejarPaid(id, amount, date) { return check(await sb.rpc("add_ejar_payment", { p_id: id, p_amount: amount ?? null, p_date: date || null })); },
+      async ejarUndo(pid) { return check(await sb.rpc("undo_ejar_payment", { p_payment: pid })); },
     },
     drafts: {
       async list() {
