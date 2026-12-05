@@ -8,6 +8,7 @@ import { askPdf } from "./pdfopts.js";
 import { reasonFields, readReason } from "./reasons.js";
 import { deleteItemDialog } from "./trash.js";
 import { pdfLines, parseEjar } from "./ejar.js";
+import { fileThumb, bindThumbs, openPreview, previewOr } from "./preview.js";
 
 export const PREFILL_KEY = "hjf_receipt_prefill";
 export const CYCLES = { monthly: ["شهري", 1], quarterly: ["ربع سنوي", 3], semiannual: ["نصف سنوي", 6], annual: ["سنوي", 12] };
@@ -287,7 +288,7 @@ async function viewLease(me, id) {
           ${M ? `<textarea class="in" id="nt" rows="4" maxlength="2000" placeholder="أي ملاحظة على العقد أو المستأجر">${esc(l.notes || "")}</textarea><button class="btn sec sm" id="ntgo" type="button" style="margin-top:8px">حفظ الملاحظات</button>` : `<p>${esc(l.notes || "لا توجد ملاحظات")}</p>`}
         </div></section>
         <section class="panel"><header><h2>ملف العقد</h2></header><div class="pad">
-          ${l.file_path ? `<p class="ltr" style="margin:0 0 8px;text-align:right;word-break:break-all">${esc(l.file_name || "عقد الإيجار.pdf")}</p><button class="btn sec sm" id="fview2" type="button">عرض وتنزيل</button>` : '<p class="muted" style="margin:0 0 8px">لم يُرفع ملف العقد بعد.</p>'}
+          ${l.file_path ? `<div class="fcell" style="margin:0 0 10px">${fileThumb({ key: "lease:" + l.file_path, get: () => store.leaseFile.url(l), name: l.file_name || "عقد الإيجار.pdf", mime: "application/pdf", title: l.file_name || "ملف عقد الإيجار", size: "md" })}<div><p class="ltr" style="margin:0 0 8px;text-align:right;word-break:break-all">${esc(l.file_name || "عقد الإيجار.pdf")}</p><button class="btn sec sm" id="fview2" type="button">معاينة</button></div></div>` : '<p class="muted" style="margin:0 0 8px">لم يُرفع ملف العقد بعد.</p>'}
           ${M ? `<label class="btn ghost sm" style="cursor:pointer">${l.file_path ? "استبدال الملف" : "رفع ملف العقد (PDF)"}<input type="file" id="fup" accept="application/pdf" hidden></label>` : ""}
         </div></section>
         ${M ? `<div class="lease-acts">${l.status === "active" ? '<button class="btn danger sm" id="end" type="button">إنهاء العقد</button>' : ""}<button class="btn ghost sm" id="del" type="button">حذف العقد</button></div>` : ""}
@@ -298,7 +299,8 @@ async function viewLease(me, id) {
   $$("[data-pay]", view).forEach((b) => b.addEventListener("click", () => collect(l, l.inst.find((i) => i.id === b.dataset.pay))));
   $$("[data-ejar]", view).forEach((b) => b.addEventListener("click", () => ejarDialog(l, l.inst.find((i) => i.id === b.dataset.ejar), reload)));
   $$("[data-unejar]", view).forEach((b) => b.addEventListener("click", async () => { busy(b, true); try { await store.pm.ejarUndo(b.dataset.unejar); toast("أُلغي السداد ونُقل إلى المحذوفات"); reload(); } catch (x) { toast(errText(x), true); busy(b, false); } }));
-  const openFile = async () => { try { const u = await store.leaseFile.url(l); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x)); } };
+  const openFile = () => openPreview({ key: "lease:" + l.file_path, get: () => store.leaseFile.url(l), name: l.file_name || "عقد الإيجار.pdf", mime: "application/pdf", title: l.file_name || "ملف عقد الإيجار" });
+  bindThumbs(view);
   $("#fview")?.addEventListener("click", openFile); $("#fview2")?.addEventListener("click", openFile);
   $("#fup")?.addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;

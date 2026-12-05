@@ -15,7 +15,7 @@ import { accountingRoutes } from "./accounting.js";
 import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./trash.js";
 import { glRoutes } from "./ledger-private.js";
 import { viewHome as homeView } from "./home.js";
-import { fileRoutes } from "./files.js";
+import { fileRoutes, staffDocsPanel, uploadPanel, bindStaffDocs } from "./files.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -455,6 +455,8 @@ async function viewStaff() {
 /* ------------------------------------------------------------------ */
 async function viewAccount() {
   setHead("حسابي", "الإدارة");
+  let myDocs = [];
+  try { myDocs = (await store.staffFiles.list(me.id)).sort((a, b) => a.category.localeCompare(b.category) || b.created_at.localeCompare(a.created_at)); } catch { myDocs = []; }
   const first = me.must_change_password;
   view.innerHTML = `
     ${first ? '<div class="alert warn" style="margin-bottom:18px">هذه أول مرة تدخل فيها. اختر كلمة مرور خاصة بك قبل المتابعة.</div>' : ""}
@@ -468,6 +470,7 @@ async function viewAccount() {
           <div><button class="btn" type="submit">حفظ كلمة المرور</button></div>
         </form>
       </section>
+      <div>
       <section class="panel"><header><h2>بيانات الحساب</h2></header>
         <div class="body"><dl class="kv" style="display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:0">
           <dt class="muted">الاسم</dt><dd style="margin:0;font-weight:600">${esc(me.full_name)}</dd>
@@ -476,7 +479,11 @@ async function viewAccount() {
         </dl>
         <p class="muted" style="font-size:14.5px;margin:16px 0 0">لتغيير الاسم أو الرقم تواصل مع الإدارة.</p></div>
       </section>
-    </div>`;
+      ${uploadPanel("ارفع هويتك أو إقامتك أو رخصك وغيرها، وتظهر في ملفك عند الإدارة.")}
+      </div>
+    </div>
+    <div style="margin-top:20px">${staffDocsPanel(myDocs, { canDel: can(me, "staff.files"), empty: "لم ترفع أي مستند بعد" })}</div>`;
+  bindStaffDocs(me.id, myDocs);
   $("#cf").addEventListener("submit", async (e) => {
       const B = e.currentTarget;
     e.preventDefault();

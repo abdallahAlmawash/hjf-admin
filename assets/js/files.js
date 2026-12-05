@@ -6,6 +6,7 @@ import { VOUCHER } from "./doc-receipt.js";
 import { TEMPLATES } from "./contracts.js";
 import { daysBetween } from "./pm.js";
 import { deleteItemDialog } from "./trash.js";
+import { fileThumb, bindThumbs, openPreview } from "./preview.js";
 
 /* ================================================================== */
 /* المسودات                                                            */
@@ -65,6 +66,68 @@ async function viewStaffFiles(me) {
   $$("tr[data-href]", view).forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest("a")) location.hash = tr.dataset.href; }));
 }
 
+/** جدول مستندات موظف مع مصغّر لكل ملف يفتح المعاينة */
+export function staffDocsPanel(rows, { today = riyadhToday(), canDel = false, empty = "لم يُرفع أي مستند لهذا الموظف بعد" } = {}) {
+  return `<section class="panel"><header><h2>المستندات</h2><div class="sp"></div><span class="muted cnt" style="font-size:14px">${rows.length}</span></header>
+    ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>الملف</th><th>النوع</th><th class="hide-m">الرقم</th><th>الانتهاء</th><th class="hide-m">أُضيف</th><th></th></tr></thead><tbody>
+    ${rows.map((f) => `<tr data-id="${f.id}"><td><div class="fcell">${fileThumb({ key: "staff:" + f.path, get: () => store.staffFiles.url(f), name: f.file_name || f.path, mime: f.mime, title: f.label })}
+        <div><b style="font-weight:600">${esc(f.label)}</b>${f.note ? `<br><small class="muted">${esc(f.note)}</small>` : ""}<br><small class="muted ltr">${esc(f.file_name || "")}${f.size_bytes ? ` · ${kb(f.size_bytes)}` : ""}</small></div></div></td>
+      <td><span class="tag">${esc(f.category)}</span></td>
+      <td class="hide-m ltr num" style="text-align:right">${esc(f.doc_no || "")}</td><td>${expTag(f.expires_on, today)}</td><td class="hide-m num">${fmtDate(String(f.created_at).slice(0, 10))}</td>
+      <td class="acts"><button class="btn sec sm" data-open>معاينة</button>${canDel ? '<button class="btn ghost sm" data-del>حذف</button>' : ""}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">${empty}</div>`}
+  </section>`;
+}
+
+/** نموذج رفع مستند (يُستخدم في ملف الموظف وفي صفحة حسابي) */
+export const uploadPanel = (hint = "") => `<section class="panel"><header><h2>رفع مستند</h2></header>
+  <form class="db" id="uf" novalidate style="padding:14px 16px;display:grid;gap:10px">
+    ${hint ? `<p class="muted" style="margin:0;font-size:14px">${hint}</p>` : ""}
+    <div class="row c2"><label class="field"><span>النوع</span><select class="in" name="category">${FILE_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+    <label class="field"><span>الوصف</span><input class="in" name="label" maxlength="120" placeholder="مثال: الهوية الوطنية"></label></div>
+    <div class="row c2"><label class="field"><span>الرقم <em>(اختياري)</em></span><input class="in ltr" name="doc_no" maxlength="40" style="text-align:right"></label>
+    <label class="field"><span>تاريخ الانتهاء <em>(للتنبيه)</em></span><input class="in ltr" type="date" name="expires_on" style="text-align:right"></label></div>
+    <label class="field"><span>ملاحظة <em>(اختياري)</em></span><input class="in" name="note" maxlength="300"></label>
+    <label class="field"><span>الملف (PDF أو صورة، حتى ١٠ ميجا)</span><input class="in" type="file" name="file" accept="application/pdf,image/jpeg,image/png" style="padding:8px;height:auto"></label>
+    <div id="upv" class="fgrid" hidden></div>
+    <div class="alert err" id="ue" hidden></div>
+    <button class="btn" type="submit">رفع المستند</button>
+  </form></section>`;
+
+/** يربط النموذج والجدول: الرفع، والمعاينة قبل الرفع وبعده، والحذف */
+export function bindStaffDocs(staffId, rows, delName = "") {
+  const f = $("#uf");
+  if (f) {
+    f.category.addEventListener("change", () => { if (!f.label.dataset.typed) f.label.value = f.category.value === "أخرى" ? "" : f.category.value; });
+    f.label.addEventListener("input", () => (f.label.dataset.typed = "1"));
+    f.label.value = f.category.value;
+    let local;
+    f.file.addEventListener("change", () => {
+      const file = f.file.files[0], pv = $("#upv"); if (local) URL.revokeObjectURL(local); local = null;
+      if (!file || !["application/pdf", "image/jpeg", "image/png"].includes(file.type)) { pv.hidden = true; pv.innerHTML = ""; return; }
+      local = URL.createObjectURL(file);
+      pv.innerHTML = `<div class="fcell">${fileThumb({ key: "local:" + local, get: async () => local, name: file.name, mime: file.type, title: file.name, size: "md" })}<small class="muted">اضغط على الملف لمعاينته قبل الرفع</small></div>`;
+      pv.hidden = false; bindThumbs(pv);
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = f.file.files[0], ue = $("#ue"), label = f.label.value.trim();
+      const p = !file ? "اختر الملف" : !["application/pdf", "image/jpeg", "image/png"].includes(file.type) ? "الملف يجب أن يكون PDF أو صورة JPG/PNG" : file.size > 10485760 ? "حجم الملف أكبر من ١٠ ميجا" : label.length < 2 ? "اكتب وصف المستند" : null;
+      if (p) { ue.textContent = p; ue.hidden = false; return; }
+      const B = $('button[type="submit"]', f); busy(B, true, "جارٍ الرفع");
+      try {
+        await store.staffFiles.upload(staffId, file, { category: f.category.value, label, doc_no: f.doc_no.value.trim() || null, expires_on: f.expires_on.value || null, note: f.note.value.trim() || null });
+        toast("تم رفع المستند"); dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (x) { ue.textContent = errText(x); ue.hidden = false; busy(B, false); }
+    });
+  }
+  bindThumbs(view);
+  const rowOf = (b) => rows.find((x) => x.id === b.closest("tr").dataset.id);
+  $$("[data-open]", view).forEach((b) => b.addEventListener("click", () => { const r = rowOf(b); openPreview({ key: "staff:" + r.path, get: () => store.staffFiles.url(r), name: r.file_name || r.path, mime: r.mime, title: r.label }); }));
+  $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const r = rowOf(b); deleteItemDialog("staff_files", r.id, `${r.label}${delName ? ` (${delName})` : ""}`); }));
+}
+const sortDocs = (files) => [...files].sort((a, b) => a.category.localeCompare(b.category) || b.created_at.localeCompare(a.created_at));
+
 async function viewStaffFile(me, id) {
   if (!can(me, "staff.files")) return (location.hash = "#home");
   const today = riyadhToday();
@@ -72,53 +135,18 @@ async function viewStaffFile(me, id) {
   const s = staff.find((x) => x.id === id);
   if (!s) { setHead("ملفات الموظفين", "موظف غير موجود"); view.innerHTML = '<div class="empty"><b>الموظف غير موجود</b><a href="#staff-files">رجوع</a></div>'; return; }
   setHead(s.full_name, `الملف الشخصي · ${ROLES[s.role] || ""}`);
-  const rows = [...files].sort((a, b) => a.category.localeCompare(b.category) || b.created_at.localeCompare(a.created_at));
+  const rows = sortDocs(files);
   view.innerHTML = `<div class="lease-top"><a class="btn ghost sm" href="#staff-files">كل الموظفين</a></div>
     <div class="grid2">
-      <section class="panel"><header><h2>المستندات</h2><div class="sp"></div><span class="muted cnt" style="font-size:14px">${rows.length}</span></header>
-        ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>النوع</th><th>الوصف</th><th class="hide-m">الرقم</th><th>الانتهاء</th><th class="hide-m">أُضيف</th><th></th></tr></thead><tbody>
-        ${rows.map((f) => `<tr data-id="${f.id}"><td><span class="tag">${esc(f.category)}</span></td><td><b style="font-weight:600">${esc(f.label)}</b>${f.note ? `<br><small class="muted">${esc(f.note)}</small>` : ""}<br><small class="muted ltr">${esc(f.file_name || "")}${f.size_bytes ? ` · ${kb(f.size_bytes)}` : ""}</small></td>
-          <td class="hide-m ltr num" style="text-align:right">${esc(f.doc_no || "")}</td><td>${expTag(f.expires_on, today)}</td><td class="hide-m num">${fmtDate(String(f.created_at).slice(0, 10))}</td>
-          <td class="acts"><button class="btn sec sm" data-open>${icon("dl")}عرض وتنزيل</button><button class="btn ghost sm" data-del>حذف</button></td></tr>`).join("")}
-        </tbody></table></div>` : '<div class="empty">لم يُرفع أي مستند لهذا الموظف بعد</div>'}
-      </section>
+      ${staffDocsPanel(rows, { today, canDel: true })}
       <div>
         <section class="panel"><header><h2>بيانات الموظف</h2></header><div class="pad"><dl class="kv">
           <dt>الاسم</dt><dd>${esc(s.full_name)}</dd><dt>الجوال</dt><dd class="ltr" style="text-align:right">${s.phone ? localPhone(s.phone) : ""}</dd>
           <dt>المسمى</dt><dd>${esc(s.job_title || "—")}</dd><dt>الدور</dt><dd>${ROLES[s.role] || ""}</dd><dt>الحالة</dt><dd>${s.active ? "نشط" : "موقوف"}</dd></dl></div></section>
-        <section class="panel"><header><h2>رفع مستند</h2></header>
-          <form class="db" id="uf" novalidate style="padding:14px 16px;display:grid;gap:10px">
-            <div class="row c2"><label class="field"><span>النوع</span><select class="in" name="category">${FILE_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
-            <label class="field"><span>الوصف</span><input class="in" name="label" maxlength="120" placeholder="مثال: الهوية الوطنية"></label></div>
-            <div class="row c2"><label class="field"><span>الرقم <em>(اختياري)</em></span><input class="in ltr" name="doc_no" maxlength="40" style="text-align:right"></label>
-            <label class="field"><span>تاريخ الانتهاء <em>(للتنبيه)</em></span><input class="in ltr" type="date" name="expires_on" style="text-align:right"></label></div>
-            <label class="field"><span>ملاحظة <em>(اختياري)</em></span><input class="in" name="note" maxlength="300"></label>
-            <label class="field"><span>الملف (PDF أو صورة، حتى ١٠ ميجا)</span><input class="in" type="file" name="file" accept="application/pdf,image/jpeg,image/png" style="padding:8px;height:auto"></label>
-            <div class="alert err" id="ue" hidden></div>
-            <button class="btn" type="submit">رفع المستند</button>
-          </form></section>
+        ${uploadPanel()}
       </div>
     </div>`;
-  const f = $("#uf");
-  f.category.addEventListener("change", () => { if (!f.label.dataset.typed) f.label.value = f.category.value === "أخرى" ? "" : f.category.value; });
-  f.label.addEventListener("input", () => (f.label.dataset.typed = "1"));
-  f.label.value = f.category.value;
-  f.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const file = f.file.files[0], ue = $("#ue"), label = f.label.value.trim();
-    const p = !file ? "اختر الملف" : !["application/pdf", "image/jpeg", "image/png"].includes(file.type) ? "الملف يجب أن يكون PDF أو صورة JPG/PNG" : file.size > 10485760 ? "حجم الملف أكبر من ١٠ ميجا" : label.length < 2 ? "اكتب وصف المستند" : null;
-    if (p) { ue.textContent = p; ue.hidden = false; return; }
-    const B = $('button[type="submit"]', f); busy(B, true, "جارٍ الرفع");
-    try {
-      await store.staffFiles.upload(s.id, file, { category: f.category.value, label, doc_no: f.doc_no.value.trim() || null, expires_on: f.expires_on.value || null, note: f.note.value.trim() || null });
-      toast("تم رفع المستند"); dispatchEvent(new HashChangeEvent("hashchange"));
-    } catch (x) { ue.textContent = errText(x); ue.hidden = false; busy(B, false); }
-  });
-  const rowOf = (b) => rows.find((x) => x.id === b.closest("tr").dataset.id);
-  $$("[data-open]", view).forEach((b) => b.addEventListener("click", async () => {
-    try { const u = await store.staffFiles.url(rowOf(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الملف غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); }
-  }));
-  $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const r = rowOf(b); deleteItemDialog("staff_files", r.id, `${r.label} (${s.full_name})`); }));
+  bindStaffDocs(s.id, rows, s.full_name);
 }
 
 export const fileRoutes = { drafts: viewDrafts, "staff-files": viewStaffFiles, "staff-file": viewStaffFile };
