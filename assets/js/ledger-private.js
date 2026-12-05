@@ -7,7 +7,7 @@ import { sar } from "./tafqeet.js";
 import { CLASSES, DEF_CLASS, settings, feeIndex, feeFor } from "./accounting.js";
 import { deleteItemDialog } from "./trash.js";
 import { PURPOSES, PAY_PURPOSES } from "./doc-receipt.js";
-import { glTabs, claimFields, readClaim, partnerRoutes } from "./ledger-partners.js";
+import { glTabs, claimFields, readClaim, partnerRoutes, setMe, reviewStatus, savedMsg } from "./ledger-partners.js";
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const num = (x) => {
@@ -26,6 +26,7 @@ const XL = () => import("../vendor/excel.js");
 async function viewGl(me) {
   const edit = can(me, "ledger.private");
   if (!edit && !can(me, "ledger.view")) return (location.hash = "#home");
+  setMe(me);
   setHead("دفتر المدير المالي", edit ? "الحسابات" : "الحسابات · اطلاع فقط",
     `${edit ? `<button class="btn" id="add">${icon("plus")}حركة جديدة</button> <button class="btn sec" id="imp">استيراد Excel</button> ` : ""}<button class="btn sec" id="imps">سجل الاستيراد</button> ${edit ? `<button class="btn sec" id="exp">${icon("dl")}تصدير Excel</button>` : ""}`);
   const [list, set, fx, partners, claims] = await Promise.all([store.gl.list(), settings().catch(() => ({ classes: {} })), feeIndex().catch(() => ({ byRef: {}, byOwner: {} })),
@@ -150,7 +151,8 @@ function entryDialog(r, set, partners = []) {
         const { err, file, row } = readClaim($("#gf", d));
         if (err) { ge.textContent = err; ge.hidden = false; return; }
         busy(B, true);
-        try { await store.partners.addClaim(row, file); dlg.close(); toast("سُجّل المبلغ مستحقاً للشريك"); location.hash = "#gl-partners"; }
+        const st = reviewStatus();
+        try { await store.partners.addClaim({ ...row, status: st }, file); dlg.close(); toast(savedMsg(st)); location.hash = "#gl-partners"; }
         catch (x) { ge.textContent = errText(x); ge.hidden = false; busy(B, false); }
         return;
       }

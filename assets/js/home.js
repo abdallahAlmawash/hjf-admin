@@ -40,6 +40,8 @@ export async function viewHome(me) {
     seeSF ? ok(store.staffFiles.list()) : null,
     seeSF ? ok(store.listStaff()) : null,
   ]);
+  // يحتاج إجراءك: حركات تنتظر مراجعة أو اعتماد من هذا المستخدم (تظهر بالأحمر أعلى الصفحة)
+  const acts = seeGl ? (await ok(import("./ledger-partners.js").then((m) => m.partnerActions(me)))) || [] : [];
   const ctrRem = seeCtr ? (await ok(contractReminders())) || [] : [];
   const pmRem = pm ? (await ok(pmReminders(pm))) || [] : [];
   const rem = [...(org || []), ...pmRem, ...ctrRem].sort((a, b) => ((a.kind === "late") === (b.kind === "late") ? a.sort - b.sort : a.kind === "late" ? -1 : 1));
@@ -178,7 +180,9 @@ export async function viewHome(me) {
   const binN = bin ? (bin.docs?.length || 0) + (bin.items?.length || 0) : 0;
   const binP = bin && binN ? P("سلة المحذوفات", "#trash", `<p class="ovnote" style="margin:12px 16px">${binN} عنصر محذوف يمكن مراجعته أو استرجاعه.</p>`) : "";
 
-  view.innerHTML = `${stats.length ? `<div class="stats">${stats.join("")}</div>` : ""}
+  const actP = acts.length ? `<section class="panel actnow"><header><h2>يحتاج إجراءك</h2><div class="sp"></div><span class="cnt">${acts.length}</span></header>
+    <ul class="rem">${acts.map((x) => `<li class="${x.lv === "bad" ? "late" : x.lv}"><i></i><div><a href="${x.href}">${esc(x.text)}</a>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</div></li>`).join("")}</ul></section>` : "";
+  view.innerHTML = `${actP}${stats.length ? `<div class="stats">${stats.join("")}</div>` : ""}
     <div class="ovgrid">
       <div class="col">${attP}${[rentP, docsP].filter(Boolean).join("")}</div>
       <div class="col"><div id="alerts">${alertsP}</div>${[ctrP, finP, glP].filter(Boolean).join("")}</div>

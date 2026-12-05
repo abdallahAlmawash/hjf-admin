@@ -22,6 +22,28 @@ export const PARTNER_CATS = OUT_CATS.filter((c) => !["مسحوبات شريك", 
 const ST = { pending: ["بانتظار المراجعة", ""], open: ["معتمد · مستحق له", "cu"], settled: ["تم التحويل", "ok"], void: ["ملغى", "no"] };
 const stOf = (c) => (c.status === "void" && c.reviewed_at && !c.settle_gl_id ? ["مرفوض", "no"] : ST[c.status]);
 const counted = (c) => c.status === "open" || c.status === "settled";
+// المراجع هو المدير المالي: أي مبلغ يسجّله غيره (حتى المدير العام) يدخل «بانتظار المراجعة»
+let ME = null;
+export const setMe = (m) => (ME = m);
+export const reviewStatus = () => (ME?.role === "accountant" ? "open" : "pending");
+export const savedMsg = (st) => (st === "pending" ? "أُرسل للمدير المالي للمراجعة والاعتماد" : "سُجّل المبلغ مستحقاً للشريك");
+
+/** تنبيهات الرئيسية: مطالبات تحتاج مراجعة، ومستحقات معتمدة لم تُحوَّل */
+export async function partnerActions(me) {
+  if (!can(me, "ledger.private")) return [];
+  const [partners, claims] = await Promise.all([store.partners.list(), store.partners.claims()]);
+  const N = Object.fromEntries(partners.map((p) => [p.id, p.name]));
+  const out = claims.filter((c) => c.status === "pending" && (me.role === "accountant" || c.created_by !== me.id))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+    .map((c) => ({ lv: "bad", href: "#gl-partners", text: `${N[c.partner_id] || "شريك"} رفع مطالبة بمبلغ ${sar(c.amount)} ر.س وتحتاج ${me.role === "accountant" ? "مراجعتك واعتمادك" : "اعتماد المدير المالي"}`,
+      sub: `دفعها ${fmtDate(c.paid_on)}${c.note ? " · " + String(c.note).slice(0, 90) : ""}` }));
+  const open = claims.filter((c) => c.status === "open");
+  if (open.length && me.role === "accountant") {
+    const by = {}; open.forEach((c) => (by[c.partner_id] = r2((by[c.partner_id] || 0) + Number(c.amount))));
+    Object.entries(by).forEach(([pid, amt]) => out.push({ lv: "warn", href: "#gl-partners", text: `مستحق للشريك ${N[pid] || ""} ${sar(amt)} ر.س معتمد ولم يُحوَّل له`, sub: "بعد التحويل اضغط «تم التحويل»" }));
+  }
+  return out;
+}
 
 export const glTabs = (cur, due) => `<div class="tabs">${[["gl", "الحركات"], ["gl-partners", `حسابات الشركاء${due ? ` <small class="muted">(${sar(due)})</small>` : ""}`]]
   .map(([h, l]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</div>`;
@@ -46,6 +68,7 @@ export async function partnerDue() {
 
 /* ------------------------------------------------------------------ */
 async function viewPartners(me) {
+  setMe(me);
   const edit = can(me, "ledger.private");
   if (!edit && !can(me, "ledger.view")) return (location.hash = "#home");
   setHead("دفتر المدير المالي", edit ? "حسابات الشركاء" : "حسابات الشركاء · اطلاع فقط",
@@ -150,7 +173,8 @@ function claimDialog(partners, c) {
       const B = e.currentTarget, ce = $("#ce", d), { err, file, row } = readClaim($("#cf", d));
       if (err) { ce.textContent = err; ce.hidden = false; return; }
       busy(B, true);
-      try { if (c) await store.partners.updateClaim(c.id, row, file); else await store.partners.addClaim(row, file); dlg.close(); toast("سُجّل المبلغ للشريك"); reload(); }
+      const st = reviewStatus();
+      try { if (c) await store.partners.updateClaim(c.id, row, file); else await store.partners.addClaim({ ...row, status: st }, file); dlg.close(); toast(c ? "حُفظ" : savedMsg(st)); reload(); }
       catch (x) { ce.textContent = errText(x); ce.hidden = false; busy(B, false); }
     });
   });
