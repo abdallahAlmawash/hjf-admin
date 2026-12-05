@@ -55,6 +55,7 @@ const NAV = [
   { href: "#fin-tax", label: "الزكاة والضريبة والصدقة", ic: "pay", perm: ["finance.view"] },
   { href: "#finance-commissions", label: "العمولات", ic: "com", perm: ["finance.view"] },
   { href: "#gl", label: "دفتر المدير المالي", ic: "stm", perm: ["ledger.private", "ledger.view"] },
+  { href: "#my-claims", label: "مطالباتي (دفعت من حسابي)", ic: "pay", perm: ["finance.view", "ledger.private"] },
   { grp: "الإدارة" },
   { href: "#reminders", label: "التذكيرات المهمة", ic: "bell", perm: ["pm.view"] },
   { href: "#staff", label: "الموظفون والصلاحيات", ic: "staff", perm: ["staff.manage"] },

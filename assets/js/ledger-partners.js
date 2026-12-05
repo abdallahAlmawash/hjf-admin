@@ -16,16 +16,20 @@ const num = (x) => Number(String(x ?? "").replace(/[,٬\s]/g, "").replace("٫", 
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 // أنواع المصروف اللي ممكن يدفعها الشريك عن الشركة (بدون مسحوبات الشريك وسداد القروض)
 export const PARTNER_CATS = OUT_CATS.filter((c) => !["مسحوبات شريك", "سداد قرض"].includes(c));
-const ST = { open: ["مستحق له", "cu"], settled: ["تم التحويل", "ok"], void: ["ملغى", "no"] };
+const ST = { pending: ["بانتظار المراجعة", ""], open: ["معتمد · مستحق له", "cu"], settled: ["تم التحويل", "ok"], void: ["ملغى", "no"] };
+const stOf = (c) => (c.status === "void" && c.reviewed_at && !c.settle_gl_id ? ["مرفوض", "no"] : ST[c.status]);
+const counted = (c) => c.status === "open" || c.status === "settled";
 
 export const glTabs = (cur, due) => `<div class="tabs">${[["gl", "الحركات"], ["gl-partners", `حسابات الشركاء${due ? ` <small class="muted">(${sar(due)})</small>` : ""}`]]
   .map(([h, l]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</div>`;
 
 /** ملخص كل شريك: دفع، تم تحويله له، الباقي له */
 export function partnerTotals(partners, claims) {
-  const by = Object.fromEntries(partners.map((p) => [p.id, { p, paid: 0, settled: 0, due: 0, n: 0 }]));
-  claims.filter((c) => c.status !== "void").forEach((c) => {
+  const by = Object.fromEntries(partners.map((p) => [p.id, { p, paid: 0, settled: 0, due: 0, n: 0, pend: 0 }]));
+  claims.forEach((c) => {
     const t = by[c.partner_id]; if (!t) return;
+    if (c.status === "pending") { t.pend++; t.n++; return; }
+    if (!counted(c)) return;
     const a = Number(c.amount || 0);
     t.paid = r2(t.paid + a); t.n++;
     if (c.status === "settled") t.settled = r2(t.settled + a); else t.due = r2(t.due + a);
@@ -54,8 +58,14 @@ async function viewPartners(me) {
       <div class="stat"><span>دفعه الشركاء من حساباتهم</span><b>${sar(tot("paid"))}<small>ر.س</small></b></div>
       <div class="stat"><span>تم تحويله لهم</span><b>${sar(tot("settled"))}<small>ر.س</small></b></div>
       <div class="stat"><span>الباقي لهم على الشركة</span><b class="${tot("due") > 0 ? "neg" : ""}">${sar(tot("due"))}<small>ر.س</small></b></div>
-      <div class="stat"><span>عدد المبالغ المستحقة</span><b>${claims.filter((c) => c.status === "open").length}<small>مبلغ</small></b></div>
+      <div class="stat"><span>بانتظار المراجعة</span><b>${claims.filter((c) => c.status === "pending").length}<small>مطالبة</small></b></div>
     </div>
+    ${(() => { const pend = claims.filter((c) => c.status === "pending").sort((a, b) => a.created_at.localeCompare(b.created_at)); return pend.length ? `<section class="panel" style="margin-bottom:20px"><header><h2>مطالبات بانتظار المراجعة</h2><div class="sp"></div><span class="muted" style="font-size:14px">رفعها الشركاء بأنفسهم، ولا تدخل الحسابات قبل الاعتماد</span></header>
+      <div class="scroll"><table class="t"><thead><tr><th>تاريخ الدفع</th><th>الشريك</th><th class="amt">المبلغ</th><th>الملاحظة</th><th>المرفق</th><th></th></tr></thead><tbody>
+      ${pend.map((c) => `<tr data-id="${c.id}"><td class="num">${fmtDate(c.paid_on)}</td><td>${esc(P[c.partner_id]?.name || "")}</td><td class="amt ltr">${sar(c.amount)}</td>
+        <td style="max-width:320px;font-size:14.5px;white-space:pre-wrap">${esc(c.note || c.description || "")}</td><td>${c.file_path ? '<button class="btn ghost sm" data-file>عرض</button>' : '<span class="muted">—</span>'}</td>
+        <td class="acts">${edit ? '<button class="btn sm" data-rev>مراجعة واعتماد</button><button class="btn ghost sm" data-rej>رفض</button>' : ""}</td></tr>`).join("")}
+      </tbody></table></div></section>` : ""; })()}
     ${!shown.length ? `<section class="panel"><div class="empty"><b>لم تُضف أسماء الشركاء بعد</b>${edit ? 'اضغط «الشركاء» وأضف كل شريك مرة واحدة، بعدها سجّل أي مبلغ دفعه من حسابه.' : ""}</div></section>` :
     `<div class="pcards">${shown.map((p) => { const t = T[p.id]; return `<section class="panel pcard" data-p="${p.id}">
       <header><h2>${esc(p.name)}${p.active ? "" : ' <span class="tag">موقوف</span>'}</h2></header>
@@ -77,13 +87,15 @@ async function viewPartners(me) {
     $("#list").innerHTML = !f.length ? `<div class="empty"><b>لا توجد مبالغ</b>${edit ? "سجّل أي مصروف دفعه شريك من حسابه الخاص من زر «مبلغ دفعه شريك»." : ""}</div>` :
       `<div class="scroll"><table class="t"><thead><tr><th>تاريخ الدفع</th><th>الشريك</th><th>البيان</th><th class="hide-m">الإيصال</th><th class="amt">المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${f.map((c) => `<tr data-id="${c.id}" class="${c.status === "void" ? "void" : ""}"><td class="num" style="white-space:nowrap">${fmtDate(c.paid_on)}</td><td>${esc(P[c.partner_id]?.name || "")}</td>
-        <td><b style="font-weight:600">${esc(c.category)}</b>${c.description ? `<br><small class="muted">${esc(c.description)}</small>` : ""}${c.note ? `<br><small class="muted">ملاحظة: ${esc(c.note)}</small>` : ""}${c.void_reason ? `<br><small class="muted">سبب الإلغاء: ${esc(c.void_reason)}</small>` : ""}</td>
+        <td><b style="font-weight:600">${esc(c.category || "لم يُحدد النوع")}</b>${c.description ? `<br><small class="muted">${esc(c.description)}</small>` : ""}${c.note ? `<br><small class="muted">ملاحظة: ${esc(c.note)}</small>` : ""}${c.void_reason ? `<br><small class="muted">سبب الإلغاء: ${esc(c.void_reason)}</small>` : ""}</td>
         <td class="hide-m">${c.ref ? `<span class="ltr">${esc(c.ref)}</span>` : ""}${c.file_path ? `${c.ref ? "<br>" : ""}<button class="btn ghost sm" data-file>الإيصال</button>` : c.ref ? "" : '<span class="muted">—</span>'}</td>
         <td class="amt ltr">${sar(c.amount)}</td>
-        <td><span class="tag ${ST[c.status][1]}">${ST[c.status][0]}</span>${c.status === "settled" ? `<br><small class="muted">${fmtDate(c.settled_on)}${c.settle_ref ? ` · <span class="ltr">${esc(c.settle_ref)}</span>` : ""}</small>` : ""}</td>
-        <td class="acts">${edit && c.status === "open" ? '<button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-void>إلغاء</button>' : ""}${edit && c.status === "settled" ? '<button class="btn ghost sm" data-unset>تراجع عن التحويل</button>' : ""}</td></tr>`).join("")}
+        <td><span class="tag ${stOf(c)[1]}">${stOf(c)[0]}</span>${c.status === "settled" ? `<br><small class="muted">${fmtDate(c.settled_on)}${c.settle_ref ? ` · <span class="ltr">${esc(c.settle_ref)}</span>` : ""}</small>` : ""}</td>
+        <td class="acts">${edit && c.status === "pending" ? '<button class="btn ghost sm" data-rev>مراجعة</button><button class="btn ghost sm" data-rej>رفض</button>' : ""}${edit && c.status === "open" ? '<button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-void>إلغاء</button>' : ""}${edit && c.status === "settled" ? '<button class="btn ghost sm" data-unset>تراجع عن التحويل</button>' : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     const of = (b) => claims.find((c) => c.id === b.closest("tr").dataset.id);
+    $$("[data-rev]", view).forEach((b) => b.addEventListener("click", () => reviewDialog(partners, of(b))));
+    $$("[data-rej]", view).forEach((b) => b.addEventListener("click", () => voidDialog(of(b), true)));
     $$("[data-file]", view).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(of(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الإيصال غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
     $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => claimDialog(partners, of(b))));
     $$("[data-void]", view).forEach((b) => b.addEventListener("click", () => voidDialog(of(b))));
@@ -174,18 +186,18 @@ function settleDialog(p, claims) {
   dlg.style.maxWidth = "640px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
 }
 
-function voidDialog(c) {
-  modal(`<header><h3>إلغاء المبلغ</h3></header>
-    <form class="db" id="vf" novalidate><div class="alert warn">يبقى في السجل بعلامة «ملغى»، ولا يُحسب مصروفاً ولا مستحقاً للشريك.</div>
-      <p class="muted" style="margin:0">${esc(c.category)} · ${sar(c.amount)} ر.س · ${fmtDate(c.paid_on)}</p>
-      <label class="field"><span>سبب الإلغاء</span><input class="in" name="reason" maxlength="500" placeholder="مثال: سُجّل مرتين"></label>
+function voidDialog(c, reject = false) {
+  modal(`<header><h3>${reject ? "رفض المطالبة" : "إلغاء المبلغ"}</h3></header>
+    <form class="db" id="vf" novalidate><div class="alert warn">${reject ? "يشوف الشريك أنها مرفوضة مع السبب، ولا تدخل الحسابات." : "يبقى في السجل بعلامة «ملغى»، ولا يُحسب مصروفاً ولا مستحقاً للشريك."}</div>
+      <p class="muted" style="margin:0">${esc(c.category || "")} ${sar(c.amount)} ر.س · ${fmtDate(c.paid_on)}</p>
+      <label class="field"><span>${reject ? "سبب الرفض (يظهر للشريك)" : "سبب الإلغاء"}</span><input class="in" name="reason" maxlength="500" placeholder="${reject ? "مثال: المبلغ شخصي وليس للشركة" : "مثال: سُجّل مرتين"}"></label>
       <div class="alert err" id="ve" hidden></div></form>
-    <footer><button class="btn danger" id="vgo" type="button">إلغاء المبلغ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
+    <footer><button class="btn danger" id="vgo" type="button">${reject ? "رفض" : "إلغاء المبلغ"}</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
     $("#vgo", d).addEventListener("click", async (e) => {
       const B = e.currentTarget, reason = $("#vf", d).reason.value.trim(), ve = $("#ve", d);
       if (reason.length < 3) { ve.textContent = "اكتب سبب الإلغاء"; ve.hidden = false; return; }
       busy(B, true);
-      try { await store.partners.updateClaim(c.id, { status: "void", void_reason: reason }); dlg.close(); toast("أُلغي المبلغ"); reload(); }
+      try { await store.partners.updateClaim(c.id, { status: "void", void_reason: reason }); dlg.close(); toast(reject ? "رُفضت المطالبة" : "أُلغي المبلغ"); reload(); }
       catch (x) { ve.textContent = errText(x); ve.hidden = false; busy(B, false); }
     });
   });
@@ -215,8 +227,9 @@ async function partnersDialog(partners) {
   modal(`<header><h3>الشركاء</h3></header>
     <div class="db">
       <p class="muted" style="margin:0;font-size:15px">أضف كل شريك مرة واحدة. الشريك اللي عليه مبالغ ما يُحذف، لكن تقدر توقفه فيختفي من القوائم.</p>
-      ${partners.length ? `<table class="t"><tbody>${partners.map((p) => `<tr data-id="${p.id}"><td><input class="in" value="${esc(p.name)}" maxlength="120" data-name></td>
-        <td class="acts"><button class="btn ghost sm" data-save>حفظ الاسم</button><button class="btn ghost sm" data-tog>${p.active ? "إيقاف" : "تفعيل"}</button></td></tr>`).join("")}</tbody></table>` : ""}
+      ${partners.length ? `<table class="t"><thead><tr><th>الاسم</th><th>حساب الدخول <small class="muted">(يرفع منه مطالباته)</small></th><th></th></tr></thead><tbody>${partners.map((p) => `<tr data-id="${p.id}"><td><input class="in" value="${esc(p.name)}" maxlength="120" data-name></td>
+        <td><select class="in" data-staff><option value="">— غير مربوط —</option>${staff.filter((st) => st.id === p.staff_id || !partners.some((x) => x.staff_id === st.id)).map((st) => `<option value="${st.id}"${st.id === p.staff_id ? " selected" : ""}>${esc(st.full_name)}</option>`).join("")}</select></td>
+        <td class="acts"><button class="btn ghost sm" data-save>حفظ</button><button class="btn ghost sm" data-tog>${p.active ? "إيقاف" : "تفعيل"}</button></td></tr>`).join("")}</tbody></table>` : ""}
       <div class="row c2" style="align-items:end">
         ${free.length ? `<label class="field"><span>من الموظفين</span><select class="in" id="pst"><option value="">— اختر —</option>${free.map((s) => `<option value="${s.id}">${esc(s.full_name)}${s.job_title ? ` (${esc(s.job_title)})` : ""}</option>`).join("")}</select></label>` : ""}
         <label class="field"><span>أو اكتب الاسم</span><input class="in" id="pnm" maxlength="120" placeholder="اسم الشريك"></label>
@@ -235,8 +248,8 @@ async function partnersDialog(partners) {
     });
     const of = (b) => partners.find((p) => p.id === b.closest("tr").dataset.id);
     $$("[data-save]", d).forEach((b) => b.addEventListener("click", async () => {
-      const p = of(b), name = b.closest("tr").querySelector("[data-name]").value.trim(); if (name.length < 2) return;
-      try { Object.assign(p, await store.partners.update(p.id, { name })); toast("حُفظ الاسم"); } catch (x) { fail(x); }
+      const p = of(b), tr = b.closest("tr"), name = tr.querySelector("[data-name]").value.trim(), staff_id = tr.querySelector("[data-staff]").value || null; if (name.length < 2) return;
+      try { Object.assign(p, await store.partners.update(p.id, { name, staff_id })); toast("حُفظ"); } catch (x) { fail(x); }
     }));
     $$("[data-tog]", d).forEach((b) => b.addEventListener("click", async () => {
       const p = of(b); try { Object.assign(p, await store.partners.update(p.id, { active: !p.active })); dlg.close(); partnersDialog(partners); } catch (x) { fail(x); }
@@ -248,7 +261,7 @@ async function partnersDialog(partners) {
 
 /* ---------- كشف حساب الشريك PDF ---------- */
 function statementDoc(p, claims, today) {
-  const live = claims.filter((c) => c.status !== "void").sort((a, b) => a.paid_on.localeCompare(b.paid_on));
+  const live = claims.filter(counted).sort((a, b) => a.paid_on.localeCompare(b.paid_on));
   const paid = r2(live.reduce((a, c) => a + Number(c.amount), 0)), settled = r2(live.filter((c) => c.status === "settled").reduce((a, c) => a + Number(c.amount), 0));
   // حركة الحساب: كل مبلغ دفعه الشريك له، وكل تحويل من الشركة عليه، والرصيد = الباقي له
   const mv = [];
@@ -277,4 +290,74 @@ function statementDoc(p, claims, today) {
   return [tpl, { issue_date: today, ref_no: fmtDate(today), data: {} }];
 }
 
-export const partnerRoutes = { "gl-partners": viewPartners };
+/* ---------- مراجعة مطالبة رفعها شريك واعتمادها ---------- */
+function reviewDialog(partners, c) {
+  modal(`<header><h3>مراجعة مطالبة ${esc(partners.find((p) => p.id === c.partner_id)?.name || "")}</h3></header>
+    <form class="db" id="cf" novalidate>
+      ${c.note ? `<div class="alert" style="font-size:14.5px;white-space:pre-wrap"><b>ملاحظة الشريك:</b>\n${esc(c.note)}</div>` : ""}
+      ${c.file_path ? '<div><button class="btn sec sm" type="button" id="rfile">عرض المرفق</button></div>' : ""}
+      <p class="muted" style="margin:0;font-size:14.5px">راجع المبلغ والتاريخ، واختر نوع المصروف. بعد الاعتماد يصير مستحقاً للشريك ويُحسب مصروفاً على الشركة، وتحوّله له بزر «تم التحويل».</p>
+      ${claimFields(partners, c, { category: "" })}
+      <div class="alert err" id="ce" hidden></div>
+    </form>
+    <footer><button class="btn" id="cgo" type="button">اعتماد</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
+    const f = $("#cf", d);
+    if (!c.category) f.category.insertAdjacentHTML("afterbegin", '<option value="" selected>— اختر النوع —</option>');
+    $("[name=partner_id]", d).disabled = true;
+    $("#rfile", d)?.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(c); if (u) window.open(u, "_blank", "noopener"); } catch (x) { toast(errText(x), true); } });
+    $("#cgo", d).addEventListener("click", async (e) => {
+      const B = e.currentTarget, ce = $("#ce", d);
+      $("[name=partner_id]", d).disabled = false; const { err, file, row } = readClaim(f); $("[name=partner_id]", d).disabled = true;
+      if (err) { ce.textContent = err; ce.hidden = false; return; }
+      delete row.partner_id;
+      busy(B, true);
+      try { await store.partners.updateClaim(c.id, { ...row, status: "open" }, file); dlg.close(); toast("اعتُمدت المطالبة وصارت مستحقة للشريك"); reload(); }
+      catch (x) { ce.textContent = errText(x); ce.hidden = false; busy(B, false); }
+    });
+  });
+  dlg.style.maxWidth = "640px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
+}
+
+/* ---------- مطالباتي: الشريك يرفع ما دفعه من حسابه ويتابع حالته ---------- */
+async function viewMine(me) {
+  setHead("مطالباتي", "مبالغ دفعتها من حسابي للشركة");
+  const [p, claims] = await Promise.all([store.partners.mine().catch(() => null), store.partners.claims().catch(() => [])]);
+  if (!p) { view.innerHTML = '<section class="panel"><div class="empty"><b>حسابك غير مربوط بشريك</b>هذه الصفحة للشركاء. اطلب من المدير المالي ربط حسابك من دفتر المدير المالي ← حسابات الشركاء ← «الشركاء».</div></section>'; return; }
+  const mine = claims.filter((c) => c.partner_id === p.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const sum = (f) => r2(mine.filter(f).reduce((a, c) => a + Number(c.amount || 0), 0));
+  view.innerHTML = `
+    <div class="stats">
+      <div class="stat"><span>بانتظار المراجعة</span><b>${sar(sum((c) => c.status === "pending"))}<small>ر.س</small></b></div>
+      <div class="stat"><span>معتمد ولم يُحوَّل لك</span><b>${sar(sum((c) => c.status === "open"))}<small>ر.س</small></b></div>
+      <div class="stat"><span>حُوِّل لك</span><b>${sar(sum((c) => c.status === "settled"))}<small>ر.س</small></b></div>
+      <div class="stat"><span>الشريك</span><b style="font-size:18px">${esc(p.name)}</b></div>
+    </div>
+    <section class="panel" style="margin-bottom:20px"><header><h2>تسجيل مبلغ دفعته من حسابي</h2></header>
+      <form class="db" id="mf" novalidate style="padding:16px 20px;display:flex;flex-direction:column;gap:14px">
+        <div class="row c2"><label class="field"><span>المبلغ (ر.س)</span><input class="in ltr" name="amount" inputmode="decimal" style="text-align:right"></label>
+        <label class="field"><span>تاريخ الدفع</span><input class="in ltr" type="date" name="paid_on" value="${riyadhToday()}" style="text-align:right"></label></div>
+        <label class="field"><span>ملاحظة <em>(الصق رسالة الدفع النصية أو اكتب وش دفعت)</em></span><textarea class="in" name="note" rows="4" maxlength="1000" placeholder="مثال: رسالة البنك: تم خصم 1,150.00 ر.س لمنصة عقار..."></textarea></label>
+        <label class="field"><span>مرفق <em>(اختياري: صورة الإيصال أو سكرين شوت أو PDF)</em></span><input class="in" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,image/*,application/pdf"></label>
+        <div class="alert err" id="me" hidden></div>
+        <div><button class="btn" type="button" id="mgo">${icon("plus")}إرسال للمراجعة</button></div>
+        <p class="muted" style="margin:0;font-size:14px">يوصل للمدير المالي يراجعه. ما يدخل الحسابات إلا بعد اعتماده، وبعدها يحوّل لك المبلغ.</p>
+      </form></section>
+    <section class="panel">${!mine.length ? '<div class="empty"><b>ما رفعت أي مبلغ بعد</b>سجّل أي مصروف دفعته عن الشركة من حسابك الخاص.</div>' :
+      `<div class="scroll"><table class="t"><thead><tr><th>تاريخ الدفع</th><th class="amt">المبلغ</th><th>الملاحظة</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${mine.map((c) => `<tr data-id="${c.id}"><td class="num">${fmtDate(c.paid_on)}</td><td class="amt ltr">${sar(c.amount)}</td>
+        <td style="max-width:360px;font-size:14.5px;white-space:pre-wrap">${c.category ? `<b style="font-weight:600">${esc(c.category)}</b>\n` : ""}${esc(c.note || c.description || "")}</td>
+        <td><span class="tag ${stOf(c)[1]}">${stOf(c)[0]}</span>${c.status === "settled" ? `<br><small class="muted">${fmtDate(c.settled_on)}</small>` : ""}${c.status === "void" && c.void_reason ? `<br><small class="muted">${esc(c.void_reason)}</small>` : ""}</td>
+        <td>${c.file_path ? '<button class="btn ghost sm" data-file>المرفق</button>' : ""}</td></tr>`).join("")}
+      </tbody></table></div>`}</section>`;
+  $$("[data-file]", view).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(mine.find((c) => c.id === b.closest("tr").dataset.id)); if (u) window.open(u, "_blank", "noopener"); else toast("المرفق غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
+  $("#mgo").addEventListener("click", async (e) => {
+    const B = e.currentTarget, f = $("#mf"), me2 = $("#me"), amount = r2(Math.abs(num(f.amount.value))), file = f.file.files[0] || null;
+    const err = !(amount > 0) ? "اكتب المبلغ" : !f.paid_on.value ? "اختر تاريخ الدفع" : !f.note.value.trim() && !file ? "اكتب ملاحظة أو أرفق إيصالاً" : file && file.size > 10 * 1024 * 1024 ? "المرفق أكبر من 10MB" : null;
+    if (err) { me2.textContent = err; me2.hidden = false; return; }
+    busy(B, true, "جارٍ الإرسال");
+    try { await store.partners.submit({ amount, paid_on: f.paid_on.value, note: f.note.value.trim() || null }, file); toast("وصل للمدير المالي للمراجعة"); reload(); }
+    catch (x) { me2.textContent = errText(x); me2.hidden = false; busy(B, false); }
+  });
+}
+
+export const partnerRoutes = { "gl-partners": viewPartners, "my-claims": viewMine };

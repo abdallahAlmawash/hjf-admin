@@ -82,7 +82,7 @@ export async function ledger() {
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
   // مصروفات دفعها شريك من حسابه: مصروف على الشركة بتاريخ دفعه (بدون حركة نقدية)، ودين للشريك حتى تحويله.
   // تحويلها لاحقاً يكون في دفتر المدير المالي فقط فلا يتكرر المصروف هنا.
-  rows.pc = (pcl || []).filter((c) => c.status !== "void").map((c) => ({ date: c.paid_on, amount: Number(c.amount || 0), cat: c.category, cls: cls(c.category), status: c.status, settled_on: c.settled_on }));
+  rows.pc = (pcl || []).filter((c) => c.status === "open" || c.status === "settled").map((c) => ({ date: c.paid_on, amount: Number(c.amount || 0), cat: c.category, cls: cls(c.category), status: c.status, settled_on: c.settled_on }));
   return { rows, set, fx };
 }
 

@@ -484,14 +484,26 @@ function demoStore() {
     },
     /* حسابات الشركاء: مصروفات دفعها شريك من حسابه، وتحويلها له من الدفتر */
     partners: {
-      async list() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_partners || [])]; },
+      async list() { const u = me(); const all = load().gl_partners || []; return can(u, "ledger.view") || can(u, "ledger.private") ? [...all] : all.filter((p) => p.staff_id === u?.id); },
+      async mine() { const u = me(); return (load().gl_partners || []).find((p) => p.staff_id === u?.id && p.active) || null; },
+      async submit(row, file) {
+        const u = me(); const db = load(); const p = (db.gl_partners || []).find((x) => x.staff_id === u?.id && x.active);
+        if (!p) throw new AppError("forbidden", "حسابك غير مربوط بشريك. اطلب من المدير المالي ربطه من «الشركاء»");
+        const r = { id: crypto.randomUUID(), partner_id: p.id, status: "pending", category: null, created_by: u.id, created_at: new Date().toISOString(), ...row };
+        if (file) { (window.__pcFiles ||= {})[r.id] = URL.createObjectURL(file); r.file_path = `partner/${r.id}.${extOf(file)}`; r.file_name = file.name; }
+        (db.gl_partner_claims ||= []).push(r); audit(db, "partner.submit", "حسابات الشركاء", { amount: r.amount }); save(db); return r;
+      },
       async add(name, staff_id) {
         const u = need("ledger.private"); const db = load(); db.gl_partners ||= [];
         const r = { id: crypto.randomUUID(), name: String(name).trim(), staff_id: staff_id || null, active: true, sort: db.gl_partners.length, created_by: u.id, created_at: new Date().toISOString() };
         db.gl_partners.push(r); save(db); return r;
       },
       async update(id, patch) { need("ledger.private"); const db = load(); const r = (db.gl_partners || []).find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
-      async claims() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_partner_claims || [])]; },
+      async claims() {
+        const u = me(), db = load(), all = db.gl_partner_claims || [];
+        if (can(u, "ledger.view") || can(u, "ledger.private")) return [...all];
+        const p = (db.gl_partners || []).find((x) => x.staff_id === u?.id); return p ? all.filter((c) => c.partner_id === p.id) : [];
+      },
       async addClaim(row, file) {
         const u = need("ledger.private"); const db = load(); db.gl_partner_claims ||= [];
         const r = { id: crypto.randomUUID(), status: "open", created_by: u.id, created_at: new Date().toISOString(), ...row };
@@ -500,7 +512,9 @@ function demoStore() {
       },
       async updateClaim(id, patch, file) {
         const u = need("ledger.private"); const db = load(); const r = (db.gl_partner_claims || []).find((x) => x.id === id);
-        if (!r || r.status !== "open") throw new AppError("bad", "هذا المستحق مُسوّى أو ملغى ولا يُعدّل. تراجع عن التسوية أولاً");
+        if (!r || !["open", "pending"].includes(r.status)) throw new AppError("bad", "هذا المستحق مُسوّى أو ملغى ولا يُعدّل. تراجع عن التسوية أولاً");
+        if (r.status === "pending" && patch.status && patch.status !== "pending") patch = { ...patch, reviewed_by: u.id, reviewed_at: new Date().toISOString() };
+        if (patch.status === "open" && !(patch.category || r.category)) throw new AppError("bad", "اختر نوع المصروف قبل الاعتماد");
         if (file) { (window.__pcFiles ||= {})[r.id] = URL.createObjectURL(file); patch = { ...patch, file_path: `partner/${r.id}.${extOf(file)}`, file_name: file.name }; }
         Object.assign(r, patch, { updated_by: u.id, updated_at: new Date().toISOString() }); save(db); return r;
       },
@@ -769,6 +783,22 @@ function supaStore() {
       async add(name, staff_id) { return check(await sb.from("gl_partners").insert({ name: String(name).trim(), staff_id: staff_id || null }).select().single()); },
       async update(id, patch) { return check(await sb.from("gl_partners").update(patch).eq("id", id).select().single()); },
       async claims() { return all(() => sb.from("gl_partner_claims").select("*").order("paid_on").order("created_at")); },
+      async mine() {
+        const { data: { session } } = await sb.auth.getSession(); const user = session?.user;
+        const rows = check(await sb.from("gl_partners").select("*").eq("staff_id", user?.id || "00000000-0000-0000-0000-000000000000").eq("active", true));
+        return rows[0] || null;
+      },
+      async submit(row, file) {
+        const p = await this.mine();
+        if (!p) throw new AppError("forbidden", "حسابك غير مربوط بشريك. اطلب من المدير المالي ربطه من «الشركاء»");
+        const id = crypto.randomUUID(); let file_path = null;
+        if (file) {
+          file_path = `partner/${id}.${extOf(file)}`;
+          check(await sb.storage.from("documents").upload(file_path, file, { contentType: file.type || "application/octet-stream", upsert: false }));
+        }
+        check(await sb.from("gl_partner_claims").insert({ id, partner_id: p.id, status: "pending", ...row, file_path, file_name: file ? String(file.name).slice(0, 200) : null }));
+        return { id };
+      },
       async addClaim(row, file) {
         const r = check(await sb.from("gl_partner_claims").insert(row).select().single());
         if (!file) return r;
