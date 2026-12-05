@@ -446,15 +446,15 @@ function demoStore() {
     },
     /* ملفات الموظفين: في وضع التجربة يبقى الملف في ذاكرة الصفحة فقط */
     staffFiles: {
-      async list(staffId) { need("staff.files"); return ((load().pm || {}).staff_files || []).filter((x) => !staffId || x.staff_id === staffId); },
+      async list(staffId) { if (!(staffId && staffId === me()?.id)) need("staff.files"); return ((load().pm || {}).staff_files || []).filter((x) => !staffId || x.staff_id === staffId); },
       async upload(staffId, file, meta) {
-        const u = need("staff.files"); const db = load(); const id = crypto.randomUUID(), ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : "jpg";
+        const u = staffId === me()?.id ? me() : need("staff.files"); const db = load(); const id = crypto.randomUUID(), ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : "jpg";
         (window.__staffFiles ||= {})[id] = URL.createObjectURL(file);
         const r = { id, staff_id: staffId, ...meta, path: `staff/${staffId}/${id}.${ext}`, file_name: file.name, mime: file.type, size_bytes: file.size, uploaded_by: u.id, created_at: new Date().toISOString() };
         ((db.pm ||= {}).staff_files ||= []).push(r); audit(db, "staff.file", meta.label); save(db); return r;
       },
       async update(id, patch) { need("staff.files"); const db = load(); const r = db.pm.staff_files.find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
-      async url(row) { need("staff.files"); return window.__staffFiles?.[row.id] || null; },
+      async url(row) { if (row.staff_id !== me()?.id) need("staff.files"); return window.__staffFiles?.[row.id] || null; },
     },
     /* صك العقار وصورة الكروكي: في وضع التجربة تبقى في ذاكرة الصفحة فقط */
     propFile: {

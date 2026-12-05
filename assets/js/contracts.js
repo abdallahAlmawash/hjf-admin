@@ -16,6 +16,7 @@ import handover from "./tpl/handover.js";
 import brokerCoop from "./tpl/broker-coop.js";
 import nda from "./tpl/nda.js";
 import maintenance from "./tpl/maintenance.js";
+import { fileThumb, bindThumbs, openPreview, previewOr } from "./preview.js";
 
 export const TEMPLATES = [brokerage, nda, brokerCoop, pmContract, maintenance, development, handover];
 // خانة الشروط الإضافية في كل النماذج
@@ -244,7 +245,7 @@ async function act(me, b, row) {
       downloadBlob(blob, `${row.ref_no}${o.draft ? "-مسودة" : ""}.pdf`);
     } catch (x) { toast(errText(x), true); } finally { busy(b, false); }
   } else if (b.dataset.act === "signed") {
-    try { const url = await store.signedUrl(row); if (url) location.href = url; else toast(`الملف المؤرشف: ${row.signed_name}`); } catch (x) { toast(errText(x), true); }
+    previewOr({ key: "signed:" + (row.signed_path || row.id), get: () => store.signedUrl(row), name: row.signed_name || "", title: `${row.ref_no} (النسخة الموقّعة)` });
   } else if (b.dataset.act === "upload") {
     modal(`<header><h3>أرشفة النسخة الموقّعة من ${esc(row.ref_no)}</h3></header>
       <div class="db"><p class="muted" style="margin:0;font-size:15px">صوّر العقد بعد توقيع الطرفين وختمه، وارفعه هنا بصيغة PDF أو صورة. يُحفظ مع العقد ولا يمكن استبداله.</p>

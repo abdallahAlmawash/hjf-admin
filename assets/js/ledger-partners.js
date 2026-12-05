@@ -10,6 +10,9 @@ import { OUT_CATS } from "./accounting.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
+import { fileThumb, bindThumbs, openPreview, previewOr } from "./preview.js";
+const pcSpec = (c) => ({ key: "pc:" + c.file_path, get: () => store.partners.fileUrl(c), name: c.file_name || c.file_path, title: c.file_name || "الإيصال" });
+const pcThumb = (c, size = "sm") => fileThumb({ ...pcSpec(c), size });
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const num = (x) => Number(String(x ?? "").replace(/[,٬\s]/g, "").replace("٫", ".").replace(/[٠-٩]/g, (c) => "٠١٢٣٤٥٦٧٨٩".indexOf(c))) || 0;
@@ -63,7 +66,7 @@ async function viewPartners(me) {
     ${(() => { const pend = claims.filter((c) => c.status === "pending").sort((a, b) => a.created_at.localeCompare(b.created_at)); return pend.length ? `<section class="panel" style="margin-bottom:20px"><header><h2>مطالبات بانتظار المراجعة</h2><div class="sp"></div><span class="muted" style="font-size:14px">رفعها الشركاء بأنفسهم، ولا تدخل الحسابات قبل الاعتماد</span></header>
       <div class="scroll"><table class="t"><thead><tr><th>تاريخ الدفع</th><th>الشريك</th><th class="amt">المبلغ</th><th>الملاحظة</th><th>المرفق</th><th></th></tr></thead><tbody>
       ${pend.map((c) => `<tr data-id="${c.id}"><td class="num">${fmtDate(c.paid_on)}</td><td>${esc(P[c.partner_id]?.name || "")}</td><td class="amt ltr">${sar(c.amount)}</td>
-        <td style="max-width:320px;font-size:14.5px;white-space:pre-wrap">${esc(c.note || c.description || "")}</td><td>${c.file_path ? '<button class="btn ghost sm" data-file>عرض</button>' : '<span class="muted">—</span>'}</td>
+        <td style="max-width:320px;font-size:14.5px;white-space:pre-wrap">${esc(c.note || c.description || "")}</td><td>${c.file_path ? pcThumb(c) : '<span class="muted">—</span>'}</td>
         <td class="acts">${edit ? '<button class="btn sm" data-rev>مراجعة واعتماد</button><button class="btn ghost sm" data-rej>رفض</button>' : ""}</td></tr>`).join("")}
       </tbody></table></div></section>` : ""; })()}
     ${!shown.length ? `<section class="panel"><div class="empty"><b>لم تُضف أسماء الشركاء بعد</b>${edit ? 'اضغط «الشركاء» وأضف كل شريك مرة واحدة، بعدها سجّل أي مبلغ دفعه من حسابه.' : ""}</div></section>` :
@@ -88,7 +91,7 @@ async function viewPartners(me) {
       `<div class="scroll"><table class="t"><thead><tr><th>تاريخ الدفع</th><th>الشريك</th><th>البيان</th><th class="hide-m">الإيصال</th><th class="amt">المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${f.map((c) => `<tr data-id="${c.id}" class="${c.status === "void" ? "void" : ""}"><td class="num" style="white-space:nowrap">${fmtDate(c.paid_on)}</td><td>${esc(P[c.partner_id]?.name || "")}</td>
         <td><b style="font-weight:600">${esc(c.category || "لم يُحدد النوع")}</b>${c.description ? `<br><small class="muted">${esc(c.description)}</small>` : ""}${c.note ? `<br><small class="muted">ملاحظة: ${esc(c.note)}</small>` : ""}${c.void_reason ? `<br><small class="muted">سبب الإلغاء: ${esc(c.void_reason)}</small>` : ""}</td>
-        <td class="hide-m">${c.ref ? `<span class="ltr">${esc(c.ref)}</span>` : ""}${c.file_path ? `${c.ref ? "<br>" : ""}<button class="btn ghost sm" data-file>الإيصال</button>` : c.ref ? "" : '<span class="muted">—</span>'}</td>
+        <td class="hide-m">${c.ref ? `<span class="ltr">${esc(c.ref)}</span>` : ""}${c.file_path ? `${c.ref ? "<br>" : ""}${pcThumb(c)}` : c.ref ? "" : '<span class="muted">—</span>'}</td>
         <td class="amt ltr">${sar(c.amount)}</td>
         <td><span class="tag ${stOf(c)[1]}">${stOf(c)[0]}</span>${c.status === "settled" ? `<br><small class="muted">${fmtDate(c.settled_on)}${c.settle_ref ? ` · <span class="ltr">${esc(c.settle_ref)}</span>` : ""}</small>` : ""}</td>
         <td class="acts">${edit && c.status === "pending" ? '<button class="btn ghost sm" data-rev>مراجعة</button><button class="btn ghost sm" data-rej>رفض</button>' : ""}${edit && c.status === "open" ? '<button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-void>إلغاء</button>' : ""}${edit && c.status === "settled" ? '<button class="btn ghost sm" data-unset>تراجع عن التحويل</button>' : ""}</td></tr>`).join("")}
@@ -96,7 +99,7 @@ async function viewPartners(me) {
     const of = (b) => claims.find((c) => c.id === b.closest("tr").dataset.id);
     $$("[data-rev]", view).forEach((b) => b.addEventListener("click", () => reviewDialog(partners, of(b))));
     $$("[data-rej]", view).forEach((b) => b.addEventListener("click", () => voidDialog(of(b), true)));
-    $$("[data-file]", view).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(of(b)); if (u) window.open(u, "_blank", "noopener"); else toast("الإيصال غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
+    bindThumbs(view);
     $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => claimDialog(partners, of(b))));
     $$("[data-void]", view).forEach((b) => b.addEventListener("click", () => voidDialog(of(b))));
     $$("[data-unset]", view).forEach((b) => b.addEventListener("click", () => unsettleDialog(of(b), P)));
@@ -295,7 +298,7 @@ function reviewDialog(partners, c) {
   modal(`<header><h3>مراجعة مطالبة ${esc(partners.find((p) => p.id === c.partner_id)?.name || "")}</h3></header>
     <form class="db" id="cf" novalidate>
       ${c.note ? `<div class="alert" style="font-size:14.5px;white-space:pre-wrap"><b>ملاحظة الشريك:</b>\n${esc(c.note)}</div>` : ""}
-      ${c.file_path ? '<div><button class="btn sec sm" type="button" id="rfile">عرض المرفق</button></div>' : ""}
+      ${c.file_path ? `<div class="fcell">${pcThumb(c, "md")}<button class="btn sec sm" type="button" id="rfile">معاينة المرفق</button></div>` : ""}
       <p class="muted" style="margin:0;font-size:14.5px">راجع المبلغ والتاريخ، واختر نوع المصروف. بعد الاعتماد يصير مستحقاً للشريك ويُحسب مصروفاً على الشركة، وتحوّله له بزر «تم التحويل».</p>
       ${claimFields(partners, c, { category: "" })}
       <div class="alert err" id="ce" hidden></div>
@@ -304,7 +307,7 @@ function reviewDialog(partners, c) {
     const f = $("#cf", d);
     if (!c.category) f.category.insertAdjacentHTML("afterbegin", '<option value="" selected>— اختر النوع —</option>');
     $("[name=partner_id]", d).disabled = true;
-    $("#rfile", d)?.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(c); if (u) window.open(u, "_blank", "noopener"); } catch (x) { toast(errText(x), true); } });
+    bindThumbs(d); $("#rfile", d)?.addEventListener("click", () => previewOr(pcSpec(c)));
     $("#cgo", d).addEventListener("click", async (e) => {
       const B = e.currentTarget, ce = $("#ce", d);
       $("[name=partner_id]", d).disabled = false; const { err, file, row } = readClaim(f); $("[name=partner_id]", d).disabled = true;
@@ -347,9 +350,9 @@ async function viewMine(me) {
       ${mine.map((c) => `<tr data-id="${c.id}"><td class="num">${fmtDate(c.paid_on)}</td><td class="amt ltr">${sar(c.amount)}</td>
         <td style="max-width:360px;font-size:14.5px;white-space:pre-wrap">${c.category ? `<b style="font-weight:600">${esc(c.category)}</b>\n` : ""}${esc(c.note || c.description || "")}</td>
         <td><span class="tag ${stOf(c)[1]}">${stOf(c)[0]}</span>${c.status === "settled" ? `<br><small class="muted">${fmtDate(c.settled_on)}</small>` : ""}${c.status === "void" && c.void_reason ? `<br><small class="muted">${esc(c.void_reason)}</small>` : ""}</td>
-        <td>${c.file_path ? '<button class="btn ghost sm" data-file>المرفق</button>' : ""}</td></tr>`).join("")}
+        <td>${c.file_path ? pcThumb(c) : ""}</td></tr>`).join("")}
       </tbody></table></div>`}</section>`;
-  $$("[data-file]", view).forEach((b) => b.addEventListener("click", async () => { try { const u = await store.partners.fileUrl(mine.find((c) => c.id === b.closest("tr").dataset.id)); if (u) window.open(u, "_blank", "noopener"); else toast("المرفق غير متاح في هذا العرض"); } catch (x) { toast(errText(x), true); } }));
+  bindThumbs(view);
   $("#mgo").addEventListener("click", async (e) => {
     const B = e.currentTarget, f = $("#mf"), me2 = $("#me"), amount = r2(Math.abs(num(f.amount.value))), file = f.file.files[0] || null;
     const err = !(amount > 0) ? "اكتب المبلغ" : !f.paid_on.value ? "اختر تاريخ الدفع" : !f.note.value.trim() && !file ? "اكتب ملاحظة أو أرفق إيصالاً" : file && file.size > 10 * 1024 * 1024 ? "المرفق أكبر من 10MB" : null;

@@ -13,6 +13,7 @@ import { askPdf } from "./pdfopts.js";
 import { deleteItemDialog } from "./trash.js";
 import { ownerData } from "./owners.js";
 import { readDeed, deedImages, canvasToJpeg, imageFileToJpeg, DIRS } from "./deed.js";
+import { fileThumb, bindThumbs, openPreview, previewOr } from "./preview.js";
 
 export const KIND_GROUPS = {
   "سكني": ["شقة", "دور", "فيلا", "دبلكس", "تاون هاوس", "أدوار / شقق", "عمارة سكنية", "مجمع سكني"],
@@ -76,12 +77,12 @@ async function viewProps(me, ownerFilter) {
         <td>${mkt ? `<small class="muted">${p.mkt_since ? `منذ ${fmtDate(p.mkt_since)}` : "—"}${p.commission_pct != null ? `<br>السعي ${Number(p.commission_pct)}٪` : ""}</small>` : `${p.contract_ref ? `<span class="ref ltr">${esc(p.contract_ref)}</span><br>` : '<small class="muted">عقد خارج النظام</small><br>'}<small class="muted">${p.contract_start ? fmtDate(p.contract_start) : "—"} إلى ${end ? fmtDate(end) : "مفتوح"}</small>${left != null && left <= 60 && p.status === "active" ? `<br><span class="tag ${left < 0 ? "no" : "cu"}">${left < 0 ? "انتهى" : `ينتهي بعد ${left} يوم`}</span>` : ""}`}</td>
         <td class="amt num">${mkt ? (xs.length ? `${sar(xs.reduce((s, x) => s + Number(x.amount), 0))}<br><small class="muted">${xs.length} مصروف</small>` : "—") : `${ls.filter((l) => l.status === "active").length} عقد${ls.length ? `<br><small class="muted">${ls.map((l) => esc(l.unit_label)).slice(0, 2).join("، ")}${ls.length > 2 ? "…" : ""}</small>` : ""}`}</td>
         <td>${p.status !== "active" ? `<span class="tag">${mkt ? "انتهى التسويق" : "انتهت الإدارة"}</span>` : mkt ? `<span class="tag ${MKT_DONE.includes(p.mkt_status) ? "ok" : "cu"}">${MKT[p.mkt_status] || "قيد التسويق"}</span>` : '<span class="tag ok">تحت الإدارة</span>'}</td>
-        <td class="acts">${p.deed_path ? '<button class="btn ghost sm" data-deed>الصك</button>' : ""}${M ? `<button class="btn ghost sm" data-exp>المصروفات</button><button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-del>حذف</button>` : ""}</td></tr>`; }).join("")).join("")}
+        <td class="acts">${p.deed_path ? fileThumb({ key: "prop:" + p.deed_path, get: () => store.propFile.url(p.deed_path), name: p.deed_name || "صك.pdf", mime: "application/pdf", title: `صك ${p.deed_no || ""}`.trim() }) : ""}${M ? `<button class="btn ghost sm" data-exp>المصروفات</button><button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-del>حذف</button>` : ""}</td></tr>`; }).join("")).join("")}
       </tbody></table></div>`;
     const of = (b) => props.find((p) => p.id === b.closest("tr").dataset.id);
     $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => propDialog(data, of(b))));
     $$("[data-exp]", view).forEach((b) => b.addEventListener("click", () => expDialog(data, of(b))));
-    $$("[data-deed]", view).forEach((b) => b.addEventListener("click", () => openFile(of(b).deed_path, b)));
+    bindThumbs(view);
     $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const p = of(b); deleteItemDialog("pm_properties", p.id, `العقار «${p.name}»`, reload); }));
   };
   ["fo", "fe", "fm"].forEach((x) => $("#" + x).addEventListener("input", draw));
@@ -89,12 +90,7 @@ async function viewProps(me, ownerFilter) {
   draw();
 }
 
-async function openFile(path, B) {
-  const w = window.open("", "_blank");
-  busy(B, true);
-  try { const u = await store.propFile.url(path); if (!u) throw new Error("الملف غير متاح في هذا المتصفح"); if (w) w.location = u; else location.href = u; }
-  catch (x) { w?.close(); toast(errText(x), true); } finally { busy(B, false); }
-}
+const openFile = (path) => openPreview({ key: "prop:" + path, get: () => store.propFile.url(path), name: "صك.pdf", mime: "application/pdf", title: "الصك" });
 
 /** مصروفات العقار (تسويق، صيانة، رسوم...): على حساب المالك تُخصم من كشفه، وعلى حساب هجف للعلم فقط */
 function expDialog(data, p) {
@@ -233,14 +229,14 @@ async function propDialog(data, p, ownerPre) {
     // الكروكي: الحالية، أو المختارة من الصك، أو صورة مرفوعة
     let removeSketch = false;
     const showSketch = (url, note) => { $("#skc", d).innerHTML = url ? `<img src="${url}" alt="الكروكي"><small class="muted">${note || ""}</small>` : '<small class="muted">لا توجد صورة</small>'; $("#skx", d).hidden = !url; };
-    if (p?.sketch_path) store.propFile.url(p.sketch_path).then((u) => showSketch(u, "الصورة الحالية")).catch(() => showSketch(null));
+    if (p?.sketch_path) store.propFile.url(p.sketch_path).then(async (u) => { if (!u) return showSketch(null); if (u.startsWith("blob:")) return showSketch(u, "الصورة الحالية"); sketchUrl = URL.createObjectURL(await (await fetch(u)).blob()); showSketch(sketchUrl, "الصورة الحالية"); }).catch(() => showSketch(null));
     $("#skx", d).addEventListener("click", () => { sketchBlob = null; removeSketch = true; showSketch(null); });
     const setSketch = (blob, note) => { sketchBlob = blob; removeSketch = false; if (sketchUrl) URL.revokeObjectURL(sketchUrl); sketchUrl = URL.createObjectURL(blob); showSketch(sketchUrl, note); };
     f.sketch.addEventListener("change", async () => {
       const file = f.sketch.files[0]; if (!file) return;
       try { setSketch(await imageFileToJpeg(file), "صورة جديدة (تُحفظ مع العقار)"); } catch { toast("تعذّر قراءة الصورة. جرّب PNG أو JPG", true); }
     });
-    $("#deedv", d)?.addEventListener("click", (e) => openFile(p.deed_path, e.currentTarget));
+    $("#deedv", d)?.addEventListener("click", () => openFile(p.deed_path));
 
     // قراءة الصك
     f.deed.addEventListener("change", async () => {
