@@ -37,6 +37,7 @@ $("f").addEventListener("submit", async (e) => {
     if (x.code === "locked") show(`تم إيقاف الدخول مؤقتاً بسبب محاولات خاطئة متكررة. حاول بعد ${mins(x.retry_after)}.`);
     else if (x.code === "inactive") show("هذا الحساب موقوف. تواصل مع الإدارة.");
     else if (x.code === "invalid") show("رقم الجوال أو كلمة المرور غير صحيحة.");
+    else if (x.code === "network") show(x.message);
     else { console.error(x); show(`تعذر الدخول. حدّث الصفحة وحاول مرة أخرى. (${x?.name || "خطأ"}: ${String(x?.message || x).slice(0, 120)})`); }
   } finally {
     go.disabled = false; go.textContent = "دخول";

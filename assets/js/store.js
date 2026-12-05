@@ -589,8 +589,10 @@ function supaStore() {
       let payload = {};
       try { payload = await error.context.json(); } catch {}
       const status = error.context?.status;
+      // الطلب ما وصل للخادم أصلاً (انقطاع إنترنت أو حظر من المتصفح)
+      if (!status) throw new AppError("network", "تعذّر الاتصال بالخادم. تأكد من اتصال الإنترنت ثم حاول مرة أخرى.");
       throw new AppError(payload.error === "locked" ? "locked" : payload.error === "inactive" ? "inactive" : status === 401 ? "invalid" : "bad",
-        payload.error && !["locked", "inactive", "invalid"].includes(payload.error) ? payload.error : "", payload);
+        payload.error && !["locked", "inactive", "invalid"].includes(payload.error) ? payload.error : `HTTP ${status}`, payload);
     }
     return data;
   }
