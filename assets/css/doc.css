@@ -153,3 +153,6 @@
 .doc.a5l .draft .big{font-size:17mm}
 .doc .draft .dbar{position:absolute; left:0; right:0; background:#C8102E; color:#fff; text-align:center; font-weight:800; font-size:3.2mm; padding:1.3mm 3mm; line-height:1.4}
 .doc .draft .dtop{top:0} .doc .draft .db2{bottom:0}
+/* كشف الحساب يطول لصفحات إضافية إذا زادت البنود */
+.doc.a4p.stmt{height:auto; min-height:297mm; padding-bottom:46mm}
+.doc.a4p.stmt .wm{top:148mm}

@@ -3,7 +3,7 @@
 import { store, can, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
-import { loadAll, tabs, feePct, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt } from "./pm.js";
+import { loadAll, tabs, feePct, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt, ejarAmt, collectStats } from "./pm.js";
 import { tplById, expiryOf } from "./contracts.js";
 import { renderContract, values } from "./doc-contract.js";
 import { renderStatement } from "./doc-statement.js";
@@ -11,8 +11,22 @@ import { pagesToPdf, renderToPdf, downloadBlob } from "./pdf.js";
 import { askPdf } from "./pdfopts.js";
 import { deleteItemDialog } from "./trash.js";
 import { ownerData } from "./owners.js";
+import { readDeed, deedImages, canvasToJpeg, imageFileToJpeg, DIRS } from "./deed.js";
 
-export const PROP_KINDS = ["عمارة سكنية", "عمارة تجارية", "عمارة مختلطة", "فيلا", "أدوار / شقق", "مجمع سكني", "مجمع تجاري", "محلات / معارض", "مستودعات", "مكاتب", "أرض", "استراحة", "أخرى"];
+export const KIND_GROUPS = {
+  "سكني": ["شقة", "دور", "فيلا", "دبلكس", "تاون هاوس", "أدوار / شقق", "عمارة سكنية", "مجمع سكني"],
+  "تجاري": ["عمارة تجارية", "عمارة مختلطة", "مجمع تجاري", "محلات / معارض", "مكاتب", "مستودعات"],
+  "أراضٍ": ["أرض سكنية", "أرض تجارية", "أرض سكنية تجارية", "أرض زراعية", "أرض"],
+  "أخرى": ["مزرعة", "استراحة", "أخرى"],
+};
+export const PROP_KINDS = Object.values(KIND_GROUPS).flat();
+/** حالة التسويق، ونوع العرض */
+export const MKT = { preparing: "قيد التجهيز للتسويق", marketing: "قيد التسويق", negotiating: "مفاوضات جارية", reserved: "محجوز (عربون)", sold: "تم البيع", rented: "تم التأجير", invested: "تم الاستثمار", paused: "التسويق متوقف مؤقتاً" };
+export const MKT_DONE = ["sold", "rented", "invested"];
+export const OFFER = { sale: "بيع", rent: "إيجار", invest: "استثمار" };
+export const isMkt = (p) => p?.mode === "marketing";
+export const offerTxt = (p) => (p.offer_types || []).map((k) => OFFER[k]).filter(Boolean).join(" أو ");
+const EXP_CATS = ["تسويق", "إعلانات", "تصوير", "لوحة إعلانية", "رسوم حكومية", "صيانة", "خدمات وفواتير", "أخرى"];
 const FEES = [2, 3, 4, 5, 7, 10];
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 const rday = (ts) => (ts ? new Date(new Date(ts).getTime() + 3 * 3600e3).toISOString().slice(0, 10) : "");
@@ -24,75 +38,173 @@ const pmTabs = (cur) => `<div class="tabs">${[["pm-props", "العقارات ا�
 /* ================================================================== */
 async function viewProps(me, ownerFilter) {
   const M = can(me, "pm.manage"), today = riyadhToday();
-  setHead("إدارة الأملاك", "العقارات المُدارة", M ? `<button class="btn" id="addp">${icon("plus")}عقار مُدار</button>` : "");
+  setHead("إدارة الأملاك", "العقارات المُدارة", M ? `<button class="btn" id="addp">${icon("plus")}إضافة عقار للمالك</button>` : "");
   const data = await loadAll();
   const { owners, leases, props, O } = data;
   const act = props.filter((p) => p.status === "active");
-  const soon = act.filter((p) => p.contract_end && daysBetween(today, p.contract_end) <= 60);
+  const mg = act.filter((p) => !isMkt(p)), mk = act.filter(isMkt);
+  const soon = mg.filter((p) => p.contract_end && daysBetween(today, p.contract_end) <= 60);
   const linked = (p) => leases.filter((l) => l.property_id === p.id);
-  const noMgmt = owners.filter((o) => leases.some((l) => l.owner_id === o.id && l.status === "active") && !act.some((p) => p.owner_id === o.id));
+  const noMgmt = owners.filter((o) => leases.some((l) => l.owner_id === o.id && l.status === "active") && !mg.some((p) => p.owner_id === o.id));
+  const expOf = (p) => data.expenses.filter((x) => x.property_id === p.id);
   view.innerHTML = `${pmTabs("pm-props")}
     <div class="stats">
-      <div class="stat"><span>عقارات مُدارة</span><b>${act.length}<small>${props.length - act.length ? `· ${props.length - act.length} انتهت إدارتها` : ""}</small></b></div>
-      <div class="stat"><span>ملاك لديهم إدارة أملاك</span><b>${new Set(act.map((p) => p.owner_id)).size}</b></div>
+      <div class="stat"><span>عقارات تحت الإدارة</span><b>${mg.length}<small>${props.length - act.length ? `· ${props.length - act.length} انتهت` : ""}</small></b></div>
+      <div class="stat"><span>عقارات وأراضٍ قيد التسويق</span><b>${mk.filter((p) => !MKT_DONE.includes(p.mkt_status)).length}<small>${mk.some((p) => MKT_DONE.includes(p.mkt_status)) ? `· ${mk.filter((p) => MKT_DONE.includes(p.mkt_status)).length} أُنجزت` : ""}</small></b></div>
       <div class="stat"><span>عقود إيجار تحت الإدارة</span><b>${leases.filter((l) => l.status === "active" && l.property?.status === "active").length}<small>من ${leases.filter((l) => l.status === "active").length} سارية</small></b></div>
       <div class="stat"><span>عقود إدارة تنتهي خلال ٦٠ يوماً</span><b class="${soon.length ? "neg" : ""}">${soon.length}</b></div>
     </div>
     <div class="tools"><select class="in" id="fo"><option value="">كل الملاك</option>${owners.map((o) => `<option value="${o.id}"${ownerFilter === o.id ? " selected" : ""}>${esc(o.full_name)}</option>`).join("")}</select>
-      <label class="chk"><input type="checkbox" id="fe"> إظهار العقارات المنتهية إدارتها</label></div>
+      <select class="in" id="fm"><option value="">إدارة وتسويق</option><option value="manage">تحت الإدارة والتأجير</option><option value="marketing">قيد التسويق (بيع، إيجار، استثمار)</option></select>
+      <label class="chk"><input type="checkbox" id="fe"> إظهار المنتهية</label></div>
     <section class="panel" id="plist"></section>
     ${noMgmt.length ? `<section class="panel"><header><h2>ملاك بدون إدارة أملاك</h2><div class="sp"></div><span class="muted" style="font-size:14px">عقودهم بدون أتعاب إدارة (٠٪)</span></header>
       <div class="pad" style="display:flex;flex-wrap:wrap;gap:8px">${noMgmt.map((o) => `<a class="tag" href="#owner~${o.id}">${esc(o.full_name)}</a>`).join("")}</div></section>` : ""}
-    <p class="muted" style="font-size:14px">المالك يُضاف بدون أتعاب. لما يصير بينكم عقد إدارة أملاك، أضف العقار هنا بنسبة الأتعاب اللي في العقد، واربط به عقود الإيجار. الأتعاب تنحسب فقط على الدفعات المحصّلة خلال مدة عقد الإدارة.</p>`;
+    <p class="muted" style="font-size:14px">كل عقار يخص المالك يُضاف هنا: شقة، دور، فيلا، دبلكس، تاون هاوس، عمارة، مزرعة، استراحة، أو أرض. اختر «إدارة وتأجير» لما يكون بينكم عقد إدارة أملاك (الأتعاب تنحسب على الإيجار المحصّل خلال مدة العقد)، أو «تسويق» للعقار المعروض للبيع أو الإيجار أو الاستثمار. كله يظهر في التقرير الدوري وكشف حساب المالك.</p>`;
   const draw = () => {
-    const fo = $("#fo").value, fe = $("#fe").checked;
-    const list = props.filter((p) => (!fo || p.owner_id === fo) && (fe || p.status === "active"));
+    const fo = $("#fo").value, fe = $("#fe").checked, fm = $("#fm").value;
+    const list = props.filter((p) => (!fo || p.owner_id === fo) && (fe || p.status === "active") && (!fm || (fm === "marketing") === isMkt(p)));
     const byOwner = {};
     list.forEach((p) => (byOwner[p.owner_id] ||= []).push(p));
-    $("#plist").innerHTML = !list.length ? `<div class="empty"><b>لا توجد عقارات مُدارة${fo ? " لهذا المالك" : ""}</b>${M ? "أضف عقاراً مُداراً عند توقيع عقد إدارة أملاك مع المالك." : ""}</div>` :
-      `<div class="scroll"><table class="t"><thead><tr><th>العقار</th><th>المالك</th><th class="amt">الأتعاب</th><th>عقد الإدارة</th><th class="amt">عقود الإيجار</th><th>الحالة</th>${M ? "<th></th>" : ""}</tr></thead><tbody>
-      ${Object.entries(byOwner).map(([oid, ps]) => ps.map((p) => { const ls = linked(p), end = p.contract_end, left = end ? daysBetween(today, end) : null; return `<tr data-id="${p.id}">
-        <td><b style="font-weight:600">${esc(p.name)}</b><br><small class="muted">${[p.kind, p.district, p.city, p.units ? `${p.units} وحدة` : ""].filter(Boolean).map(esc).join(" · ")}</small></td>
+    $("#plist").innerHTML = !list.length ? `<div class="empty"><b>لا توجد عقارات${fo ? " لهذا المالك" : ""}</b>${M ? "أضف عقار المالك سواء تحت الإدارة أو قيد التسويق." : ""}</div>` :
+      `<div class="scroll"><table class="t"><thead><tr><th>العقار</th><th>المالك</th><th>التعامل</th><th>العقد / المدة</th><th class="amt">الإيجار / المصروفات</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${Object.entries(byOwner).map(([oid, ps]) => ps.map((p) => { const ls = linked(p), end = p.contract_end, left = end ? daysBetween(today, end) : null, mkt = isMkt(p), xs = expOf(p); return `<tr data-id="${p.id}">
+        <td><b style="font-weight:600">${esc(p.name)}</b><br><small class="muted">${[p.kind, p.district, p.city, p.units ? `${p.units} وحدة` : "", p.area ? `${sar(p.area).replace(/\.00$/, "")} م²` : "", p.plan_no ? `مخطط ${p.plan_no}` : "", p.parcel_no ? `قطعة ${p.parcel_no}` : ""].filter(Boolean).map(esc).join(" · ")}</small></td>
         <td><a href="#owner~${oid}">${esc(O[oid]?.full_name || "")}</a></td>
-        <td class="amt num">${Number(p.mgmt_fee_pct)}٪</td>
-        <td>${p.contract_ref ? `<span class="ref ltr">${esc(p.contract_ref)}</span><br>` : '<small class="muted">عقد خارج النظام</small><br>'}<small class="muted">${p.contract_start ? fmtDate(p.contract_start) : "—"} إلى ${end ? fmtDate(end) : "مفتوح"}</small>${left != null && left <= 60 && p.status === "active" ? `<br><span class="tag ${left < 0 ? "no" : "cu"}">${left < 0 ? "انتهى" : `ينتهي بعد ${left} يوم`}</span>` : ""}</td>
-        <td class="amt num">${ls.filter((l) => l.status === "active").length}${ls.length ? `<br><small class="muted">${ls.map((l) => esc(l.unit_label)).slice(0, 2).join("، ")}${ls.length > 2 ? "…" : ""}</small>` : ""}</td>
-        <td>${p.status === "active" ? '<span class="tag ok">تحت الإدارة</span>' : '<span class="tag">انتهت الإدارة</span>'}</td>
-        ${M ? `<td class="acts"><button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-del>حذف</button></td>` : ""}</tr>`; }).join("")).join("")}
+        <td>${mkt ? `<span class="tag cu">تسويق${offerTxt(p) ? `: ${esc(offerTxt(p))}` : ""}</span>${p.asking_price ? `<br><small class="muted">السعر المطلوب <span class="ltr">${sar(p.asking_price)}</span>${p.price_note ? ` · ${esc(p.price_note)}` : ""}</small>` : ""}` : `<span class="tag ok">إدارة ${Number(p.mgmt_fee_pct)}٪</span>`}</td>
+        <td>${mkt ? `<small class="muted">${p.mkt_since ? `منذ ${fmtDate(p.mkt_since)}` : "—"}${p.commission_pct != null ? `<br>السعي ${Number(p.commission_pct)}٪` : ""}</small>` : `${p.contract_ref ? `<span class="ref ltr">${esc(p.contract_ref)}</span><br>` : '<small class="muted">عقد خارج النظام</small><br>'}<small class="muted">${p.contract_start ? fmtDate(p.contract_start) : "—"} إلى ${end ? fmtDate(end) : "مفتوح"}</small>${left != null && left <= 60 && p.status === "active" ? `<br><span class="tag ${left < 0 ? "no" : "cu"}">${left < 0 ? "انتهى" : `ينتهي بعد ${left} يوم`}</span>` : ""}`}</td>
+        <td class="amt num">${mkt ? (xs.length ? `${sar(xs.reduce((s, x) => s + Number(x.amount), 0))}<br><small class="muted">${xs.length} مصروف</small>` : "—") : `${ls.filter((l) => l.status === "active").length} عقد${ls.length ? `<br><small class="muted">${ls.map((l) => esc(l.unit_label)).slice(0, 2).join("، ")}${ls.length > 2 ? "…" : ""}</small>` : ""}`}</td>
+        <td>${p.status !== "active" ? `<span class="tag">${mkt ? "انتهى التسويق" : "انتهت الإدارة"}</span>` : mkt ? `<span class="tag ${MKT_DONE.includes(p.mkt_status) ? "ok" : "cu"}">${MKT[p.mkt_status] || "قيد التسويق"}</span>` : '<span class="tag ok">تحت الإدارة</span>'}</td>
+        <td class="acts">${p.deed_path ? '<button class="btn ghost sm" data-deed>الصك</button>' : ""}${M ? `<button class="btn ghost sm" data-exp>المصروفات</button><button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-del>حذف</button>` : ""}</td></tr>`; }).join("")).join("")}
       </tbody></table></div>`;
-    $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => propDialog(data, props.find((p) => p.id === b.closest("tr").dataset.id))));
-    $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const p = props.find((x) => x.id === b.closest("tr").dataset.id); deleteItemDialog("pm_properties", p.id, `العقار المُدار «${p.name}»`, reload); }));
+    const of = (b) => props.find((p) => p.id === b.closest("tr").dataset.id);
+    $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => propDialog(data, of(b))));
+    $$("[data-exp]", view).forEach((b) => b.addEventListener("click", () => expDialog(data, of(b))));
+    $$("[data-deed]", view).forEach((b) => b.addEventListener("click", () => openFile(of(b).deed_path, b)));
+    $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const p = of(b); deleteItemDialog("pm_properties", p.id, `العقار «${p.name}»`, reload); }));
   };
-  ["fo", "fe"].forEach((x) => $("#" + x).addEventListener("input", draw));
+  ["fo", "fe", "fm"].forEach((x) => $("#" + x).addEventListener("input", draw));
   $("#addp")?.addEventListener("click", () => propDialog(data, null, $("#fo").value));
   draw();
+}
+
+async function openFile(path, B) {
+  const w = window.open("", "_blank");
+  busy(B, true);
+  try { const u = await store.propFile.url(path); if (!u) throw new Error("الملف غير متاح في هذا المتصفح"); if (w) w.location = u; else location.href = u; }
+  catch (x) { w?.close(); toast(errText(x), true); } finally { busy(B, false); }
+}
+
+/** مصروفات العقار (تسويق، صيانة، رسوم...): على حساب المالك تُخصم من كشفه، وعلى حساب هجف للعلم فقط */
+function expDialog(data, p) {
+  const today = riyadhToday();
+  const draw = (d) => {
+    const xs = data.expenses.filter((x) => x.property_id === p.id).sort((a, b) => b.spent_on.localeCompare(a.spent_on));
+    $("#xl", d).innerHTML = xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}${x.category ? ` · ${esc(x.category)}` : ""} · ${x.on_owner === false ? "على حساب هجف" : "على حساب المالك"}</small></span><b class="ltr">${sar(x.amount)}</b><button class="btn ghost sm" type="button" data-delx>حذف</button></li>`).join("")}</ul>`
+      : '<p class="muted" style="font-size:14px;margin:0 0 8px">لا توجد مصروفات مسجلة على هذا العقار.</p>';
+    $$("[data-delx]", d).forEach((b) => b.addEventListener("click", () => {
+      const x = data.expenses.find((e) => e.id === b.closest("li").dataset.id);
+      deleteItemDialog("pm_owner_expenses", x.id, `المصروف «${x.description}» (${sar(x.amount)} ر.س)`, reload);
+    }));
+  };
+  modal(`<header><h3>مصروفات: ${esc(p.name)}</h3></header>
+    <form class="db" id="xf" novalidate>
+      <div id="xl"></div>
+      <label class="field"><span>البيان</span><input class="in" name="description" maxlength="100" placeholder="${isMkt(p) ? "إعلانات ممولة، تصوير، لوحة إعلانية، رسوم منصة" : "صيانة سباكة، الدور الأول"}"></label>
+      <div class="row c3"><label class="field"><span>المبلغ</span><input class="in ltr" name="amount" inputmode="decimal" style="text-align:right"></label>
+        <label class="field"><span>التاريخ</span><input class="in ltr" type="date" name="spent_on" value="${today}" style="text-align:right"></label>
+        <label class="field"><span>التصنيف</span><select class="in" name="category">${EXP_CATS.map((c) => `<option${(isMkt(p) ? "تسويق" : "صيانة") === c ? " selected" : ""}>${c}</option>`).join("")}</select></label></div>
+      <div class="field"><span>على حساب</span><div class="seg" role="radiogroup"><label><input type="radio" name="on" value="owner" checked><span>المالك (يُخصم من كشف حسابه)</span></label><label><input type="radio" name="on" value="hjf"><span>هجف (يظهر للمالك للعلم فقط)</span></label></div></div>
+      <div class="alert err" id="xe" hidden></div>
+    </form>
+    <footer><button class="btn" id="xgo" type="button">إضافة المصروف</button><button class="btn sec" data-close type="button">إغلاق</button></footer>`, (d) => {
+    draw(d);
+    d.addEventListener("close", () => reload(), { once: true });
+    $("#xgo", d).addEventListener("click", async (e) => {
+      const B = e.currentTarget, f = $("#xf", d), xe = $("#xe", d);
+      const amt = Number(String(f.amount.value).replace(/[,\s]/g, "").replace("٫", "."));
+      if (!f.description.value.trim() || !(amt > 0) || !f.spent_on.value) { xe.textContent = "اكتب البيان والمبلغ والتاريخ"; xe.hidden = false; return; }
+      busy(B, true);
+      try {
+        const r = await store.pm.insert("pm_owner_expenses", { owner_id: p.owner_id, property_id: p.id, spent_on: f.spent_on.value, description: f.description.value.trim(), amount: amt, category: f.category.value || null, on_owner: f.on.value === "owner" });
+        data.expenses.push(r); f.description.value = f.amount.value = ""; xe.hidden = true; draw(d); toast("أُضيف المصروف");
+      } catch (x) { xe.textContent = errText(x); xe.hidden = false; } finally { busy(B, false); }
+    });
+  });
+  dlg.style.maxWidth = "680px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
 }
 
 async function propDialog(data, p, ownerPre) {
   const contracts = (await store.listDocuments({ type: "contract" }).catch(() => [])).filter((c) => c.data?.tpl === "pm-contract" && c.status !== "void");
   const used = new Set(data.props.filter((x) => x.id !== p?.id && x.contract_ref).map((x) => x.contract_ref));
-  modal(`<header><h3>${p ? "تعديل عقار مُدار" : "عقار مُدار جديد"}</h3></header>
+  const id = p?.id || crypto.randomUUID();
+  const mode0 = p ? (isMkt(p) ? "marketing" : "manage") : "manage";
+  const bnd = (k) => (p?.bounds || []).find((b) => b.dir === DIRS[k]) || {};
+  const kindOpts = (cur) => Object.entries(KIND_GROUPS).map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option${cur === k ? " selected" : ""}>${k}</option>`).join("")}</optgroup>`).join("") + (cur && !PROP_KINDS.includes(cur) ? `<option selected>${esc(cur)}</option>` : "");
+  let deedFile = null, sketchBlob = null, sketchUrl = null;
+  modal(`<header><h3>${p ? "تعديل عقار" : "إضافة عقار للمالك"}</h3></header>
     <form class="db" id="qf" novalidate>
       <label class="field"><span>المالك</span><select class="in" name="owner_id"${p ? " disabled" : ""}><option value="">اختر…</option>${data.owners.map((o) => `<option value="${o.id}"${(p?.owner_id || ownerPre) === o.id ? " selected" : ""}>${esc(o.full_name)}</option>`).join("")}</select></label>
-      <label class="field"><span>عقد إدارة الأملاك <em>(اختياري: اختيار العقد يعبّي البيانات منه)</em></span><select class="in" name="contract_ref"></select></label>
-      <div class="row c2"><label class="field"><span>اسم العقار</span><input class="in" name="name" maxlength="120" value="${esc(p?.name || "")}" placeholder="مثال: عمارة الياسمين، أدوار القيروان"></label>
-      <label class="field"><span>نوع العقار</span><select class="in" name="kind"><option value="">—</option>${PROP_KINDS.map((k) => `<option${p?.kind === k ? " selected" : ""}>${k}</option>`).join("")}</select></label></div>
-      <div class="row c3"><label class="field"><span>المدينة</span><input class="in" name="city" maxlength="60" value="${esc(p?.city ?? "الرياض")}"></label>
-      <label class="field"><span>الحي</span><input class="in" name="district" maxlength="80" value="${esc(p?.district || "")}"></label>
-      <label class="field"><span>عدد الوحدات</span><input class="in ltr" name="units" inputmode="numeric" value="${p?.units ?? ""}" style="text-align:right"></label></div>
-      <div class="row c2"><label class="field"><span>رقم الصك <em>(اختياري)</em></span><input class="in ltr" name="deed_no" maxlength="40" value="${esc(p?.deed_no || "")}" style="text-align:right"></label>
-      <label class="field"><span>العنوان <em>(اختياري)</em></span><input class="in" name="address" maxlength="300" value="${esc(p?.address || "")}"></label></div>
-      <div class="field"><span>أتعاب الإدارة ٪ من الإيجار المحصّل <em>(حسب عقد الإدارة)</em></span>
-        <div class="chips" id="feech">${FEES.map((x) => `<button type="button" class="chip" data-fee="${x}">${x}٪</button>`).join("")}<input class="in ltr" name="mgmt_fee_pct" inputmode="decimal" value="${p ? Number(p.mgmt_fee_pct) : ""}" placeholder="نسبة أخرى" style="width:110px;text-align:right"></div></div>
-      <div class="row c3"><label class="field"><span>بداية عقد الإدارة</span><input class="in ltr" type="date" name="contract_start" value="${esc(p?.contract_start || "")}" style="text-align:right"></label>
-      <label class="field"><span>نهاية عقد الإدارة <em>(فارغ = مفتوح)</em></span><input class="in ltr" type="date" name="contract_end" value="${esc(p?.contract_end || "")}" style="text-align:right"></label>
-      <label class="field"><span>الحالة</span><select class="in" name="status"><option value="active"${p?.status !== "ended" ? " selected" : ""}>تحت الإدارة</option><option value="ended"${p?.status === "ended" ? " selected" : ""}>انتهت الإدارة</option></select></label></div>
-      <div class="field"><span>عقود الإيجار في هذا العقار <em>(الأتعاب تنحسب عليها)</em></span><div id="ql" class="checks"></div></div>
-      <label class="field"><span>ملاحظات</span><textarea class="in" name="notes" rows="2" maxlength="2000">${esc(p?.notes || "")}</textarea></label>
+      <div class="field"><span>نوع التعامل</span><div class="seg" role="radiogroup"><label><input type="radio" name="mode" value="manage"${mode0 === "manage" ? " checked" : ""}><span>إدارة وتأجير (عقد إدارة أملاك)</span></label><label><input type="radio" name="mode" value="marketing"${mode0 === "marketing" ? " checked" : ""}><span>تسويق (بيع، إيجار، استثمار)</span></label></div></div>
+      <div class="row c2"><label class="field"><span>نوع العقار</span><select class="in" name="kind"><option value="">—</option>${kindOpts(p?.kind)}</select></label>
+      <label class="field"><span>اسم العقار <em>(يظهر للمالك في التقرير)</em></span><input class="in" name="name" maxlength="120" value="${esc(p?.name || "")}" placeholder="مثال: أرض النرجس قطعة ٥١٢، فيلا الملقا"></label></div>
+
+      <fieldset class="pset"><legend>الصك وبيانات العقار</legend>
+        <div class="field"><span>ملف الصك PDF <em>(اختياري: نقرأ منه البيانات والكروكي تلقائياً، وراجعها قبل الحفظ)</em></span>
+          <div class="chips"><input class="in" type="file" name="deed" accept="application/pdf" style="max-width:320px">${p?.deed_path ? `<button class="btn ghost sm" type="button" id="deedv">عرض الصك الحالي</button>` : ""}<span class="muted" id="deeds" style="font-size:14px"></span></div></div>
+        <div class="row c3"><label class="field"><span>رقم الصك</span><input class="in ltr" name="deed_no" maxlength="40" value="${esc(p?.deed_no || "")}" style="text-align:right"></label>
+          <label class="field"><span>تاريخ الصك</span><input class="in" name="deed_date" maxlength="30" value="${esc(p?.deed_date || "")}" placeholder="1445/05/20 هـ"></label>
+          <label class="field"><span>المساحة م²</span><input class="in ltr" name="area" inputmode="decimal" value="${p?.area ?? ""}" style="text-align:right"></label></div>
+        <div class="row c4e"><label class="field"><span>المدينة</span><input class="in" name="city" maxlength="60" value="${esc(p?.city ?? "الرياض")}"></label>
+          <label class="field"><span>الحي</span><input class="in" name="district" maxlength="80" value="${esc(p?.district || "")}"></label>
+          <label class="field"><span>رقم المخطط</span><input class="in ltr" name="plan_no" maxlength="40" value="${esc(p?.plan_no || "")}" style="text-align:right"></label>
+          <label class="field"><span>رقم القطعة</span><input class="in ltr" name="parcel_no" maxlength="60" value="${esc(p?.parcel_no || "")}" style="text-align:right"></label></div>
+        <div class="row c2"><label class="field"><span>العنوان <em>(اختياري)</em></span><input class="in" name="address" maxlength="300" value="${esc(p?.address || "")}"></label>
+          <label class="field"><span>رابط الموقع على الخريطة <em>(اختياري)</em></span><input class="in ltr" name="location_url" maxlength="500" value="${esc(p?.location_url || "")}" placeholder="https://maps.app.goo.gl/..." style="text-align:right"></label></div>
+        <div class="field"><span>الأطوال والحدود</span>
+          <table class="t bnd"><thead><tr><th>الاتجاه</th><th style="width:110px">الطول (م)</th><th>الحد</th></tr></thead><tbody>
+          ${DIRS.map((d, k) => `<tr><td>${d}</td><td><input class="in ltr" name="bl${k}" maxlength="12" value="${esc(bnd(k).len || "")}" style="text-align:right"></td><td><input class="in" name="bd${k}" maxlength="160" value="${esc(bnd(k).desc || "")}" placeholder="شارع عرض 20م / القطعة رقم 513"></td></tr>`).join("")}
+          </tbody></table></div>
+        <div class="field"><span>صورة الكروكي <em>(من الصك أو صورة ترفعها)</em></span>
+          <div id="skc" class="sketch-cur">${p?.sketch_path ? '<small class="muted">جارٍ التحميل…</small>' : '<small class="muted">لا توجد صورة</small>'}</div>
+          <div id="skp" class="sketch-pick" hidden></div>
+          <div class="chips" style="margin-top:6px"><input class="in" type="file" name="sketch" accept="image/*" style="max-width:320px"><button class="btn ghost sm" type="button" id="skx" ${p?.sketch_path ? "" : "hidden"}>إزالة الصورة</button></div></div>
+        <div class="row c2" data-m="manage"><label class="field"><span>عدد الوحدات</span><input class="in ltr" name="units" inputmode="numeric" value="${p?.units ?? ""}" style="text-align:right"></label></div>
+      </fieldset>
+
+      <fieldset class="pset" data-m="marketing"><legend>التسويق</legend>
+        <div class="field"><span>معروض لـ</span><div class="chips">${Object.entries(OFFER).map(([k, l]) => `<label class="chip"><input type="checkbox" name="offer" value="${k}"${(p?.offer_types || []).includes(k) ? " checked" : ""}>${l}</label>`).join("")}</div></div>
+        <div class="row c3"><label class="field"><span>حالة التسويق</span><select class="in" name="mkt_status">${Object.entries(MKT).map(([k, l]) => `<option value="${k}"${(p?.mkt_status || "marketing") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>السعر المطلوب (ر.س)</span><input class="in ltr" name="asking_price" inputmode="decimal" value="${p?.asking_price ?? ""}" style="text-align:right"></label>
+          <label class="field"><span>ملاحظة السعر</span><input class="in" name="price_note" maxlength="120" value="${esc(p?.price_note || "")}" placeholder="قابل للتفاوض / سنوياً / للمتر"></label></div>
+        <div class="row c3"><label class="field"><span>بداية التسويق</span><input class="in ltr" type="date" name="mkt_since" value="${esc(p?.mkt_since || "")}" style="text-align:right"></label>
+          <label class="field"><span>السعي ٪ <em>(اختياري)</em></span><input class="in ltr" name="commission_pct" inputmode="decimal" value="${p?.commission_pct ?? ""}" style="text-align:right"></label>
+          <label class="field"><span>عقد التسويق <em>(اختياري)</em></span><input class="in ltr" name="mkt_ref" maxlength="40" value="${esc(isMkt(p || {}) ? p?.contract_ref || "" : "")}" placeholder="HJF-BRK-..." style="text-align:right"></label></div>
+        <label class="field"><span>آخر مستجدات التسويق <em>(تظهر للمالك في التقرير)</em></span><textarea class="in" name="mkt_notes" rows="2" maxlength="2000" placeholder="عُرضت على ٣ مستثمرين، ووصل عرض مبدئي…">${esc(p?.mkt_notes || "")}</textarea></label>
+      </fieldset>
+
+      <fieldset class="pset" data-m="manage"><legend>عقد إدارة الأملاك</legend>
+        <label class="field"><span>عقد إدارة الأملاك <em>(اختياري: اختيار العقد يعبّي البيانات منه)</em></span><select class="in" name="contract_ref"></select></label>
+        <div class="field"><span>أتعاب الإدارة ٪ من الإيجار المحصّل <em>(حسب عقد الإدارة)</em></span>
+          <div class="chips" id="feech">${FEES.map((x) => `<button type="button" class="chip" data-fee="${x}">${x}٪</button>`).join("")}<input class="in ltr" name="mgmt_fee_pct" inputmode="decimal" value="${p && !isMkt(p) ? Number(p.mgmt_fee_pct) : ""}" placeholder="نسبة أخرى" style="width:110px;text-align:right"></div></div>
+        <div class="row c2"><label class="field"><span>بداية عقد الإدارة</span><input class="in ltr" type="date" name="contract_start" value="${esc(p?.contract_start || "")}" style="text-align:right"></label>
+        <label class="field"><span>نهاية عقد الإدارة <em>(فارغ = مفتوح)</em></span><input class="in ltr" type="date" name="contract_end" value="${esc(p?.contract_end || "")}" style="text-align:right"></label></div>
+        <div class="field"><span>عقود الإيجار في هذا العقار <em>(الأتعاب تنحسب عليها)</em></span><div id="ql" class="checks"></div></div>
+      </fieldset>
+      <div class="row c2"><label class="field"><span>الحالة</span><select class="in" name="status"><option value="active"${p?.status !== "ended" ? " selected" : ""} data-l="تحت الإدارة|سارٍ مع هجف">تحت الإدارة</option><option value="ended"${p?.status === "ended" ? " selected" : ""} data-l="انتهت الإدارة|انتهى التسويق مع هجف">انتهت الإدارة</option></select></label></div>
+      <label class="field"><span>ملاحظات داخلية</span><textarea class="in" name="notes" rows="2" maxlength="2000">${esc(p?.notes || "")}</textarea></label>
       <div class="alert err" id="qe" hidden></div>
     </form>
     <footer><button class="btn" id="qgo" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
     const f = $("#qf", d);
+    const mode = () => f.mode.value;
+    const syncMode = () => {
+      $$("[data-m]", d).forEach((x) => (x.hidden = x.dataset.m !== mode()));
+      $$("[name=status] option", d).forEach((o) => (o.textContent = o.dataset.l.split("|")[mode() === "marketing" ? 1 : 0]));
+    };
+    $$("[name=mode]", d).forEach((r) => r.addEventListener("change", syncMode));
+    f.kind.addEventListener("change", () => { if (!p && /^أرض|مزرعة/.test(f.kind.value) && !$$("[name=mode]", d).some((r) => r.checked && r.value === "marketing")) { f.mode.value = "marketing"; syncMode(); } });
+    syncMode();
     const syncChips = () => $$("[data-fee]", d).forEach((b) => b.classList.toggle("on", Number(b.dataset.fee) === Number(f.mgmt_fee_pct.value)));
     $$("[data-fee]", d).forEach((b) => b.addEventListener("click", () => { f.mgmt_fee_pct.value = b.dataset.fee; syncChips(); }));
     f.mgmt_fee_pct.addEventListener("input", syncChips); syncChips();
@@ -116,18 +228,75 @@ async function propDialog(data, p, ownerPre) {
       if (x?.end) f.contract_end.value = x.renew ? "" : x.end;
       toast("عُبّئت البيانات من العقد. راجعها قبل الحفظ");
     });
+
+    // الكروكي: الحالية، أو المختارة من الصك، أو صورة مرفوعة
+    let removeSketch = false;
+    const showSketch = (url, note) => { $("#skc", d).innerHTML = url ? `<img src="${url}" alt="الكروكي"><small class="muted">${note || ""}</small>` : '<small class="muted">لا توجد صورة</small>'; $("#skx", d).hidden = !url; };
+    if (p?.sketch_path) store.propFile.url(p.sketch_path).then((u) => showSketch(u, "الصورة الحالية")).catch(() => showSketch(null));
+    $("#skx", d).addEventListener("click", () => { sketchBlob = null; removeSketch = true; showSketch(null); });
+    const setSketch = (blob, note) => { sketchBlob = blob; removeSketch = false; if (sketchUrl) URL.revokeObjectURL(sketchUrl); sketchUrl = URL.createObjectURL(blob); showSketch(sketchUrl, note); };
+    f.sketch.addEventListener("change", async () => {
+      const file = f.sketch.files[0]; if (!file) return;
+      try { setSketch(await imageFileToJpeg(file), "صورة جديدة (تُحفظ مع العقار)"); } catch { toast("تعذّر قراءة الصورة. جرّب PNG أو JPG", true); }
+    });
+    $("#deedv", d)?.addEventListener("click", (e) => openFile(p.deed_path, e.currentTarget));
+
+    // قراءة الصك
+    f.deed.addEventListener("change", async () => {
+      const file = f.deed.files[0]; deedFile = null; if (!file) return;
+      const st = $("#deeds", d);
+      if (file.type && file.type !== "application/pdf") { st.textContent = "الملف لازم يكون PDF"; return; }
+      if (file.size > 15e6) { st.textContent = "حجم الملف أكبر من ١٥ ميجا"; return; }
+      deedFile = file; st.innerHTML = '<span class="spinner"></span> جارٍ قراءة الصك…';
+      try {
+        const r = await readDeed(file);
+        const set = (k, v) => { if (v != null && v !== "" && !String(f[k].value).trim()) f[k].value = v; };
+        set("deed_no", r.deed_no); set("deed_date", r.deed_date); set("area", r.area); set("plan_no", r.plan_no); set("parcel_no", r.parcel_no); set("district", r.district);
+        if (r.city && (!f.city.value.trim() || f.city.value === "الرياض")) f.city.value = r.city;
+        r.bounds.forEach((b) => { const k = DIRS.indexOf(b.dir); if (k < 0) return; if (!f["bl" + k].value.trim()) f["bl" + k].value = b.len; if (!f["bd" + k].value.trim()) f["bd" + k].value = b.desc; });
+        if (!f.name.value.trim() && (r.parcel_no || r.district)) f.name.value = [f.kind.value || "أرض", r.district, r.parcel_no ? `قطعة ${r.parcel_no}` : ""].filter(Boolean).join(" ").slice(0, 120);
+        st.textContent = r.found ? `قرأنا ${r.found} من ٨ بيانات من الصك. راجعها وكمّل الناقص.` : "ما قدرنا نقرأ نص الصك (غالباً صورة ممسوحة). عبّ البيانات يدوياً، والصك ينحفظ مع العقار.";
+      } catch { st.textContent = "تعذّرت قراءة الصك. عبّ البيانات يدوياً، والصك ينحفظ مع العقار."; }
+      // صور الصك: اختر الكروكي
+      try {
+        const imgs = await deedImages(file), box = $("#skp", d);
+        if (!imgs.length) return;
+        box.hidden = false;
+        box.innerHTML = `<small class="muted">اختر صورة الكروكي من الصك${imgs.some((x) => x.kind === "img") ? "" : " (ما لقينا صورة مستقلة، تقدر تختار الصفحة كاملة)"}:</small><div class="thumbs">${imgs.map((x, i) => `<button type="button" class="thumb" data-i="${i}" title="${x.kind === "img" ? `صورة من الصفحة ${x.page}` : `الصفحة ${x.page} كاملة`}"><img src="${x.canvas.toDataURL("image/jpeg", 0.7)}" alt=""><span>${x.kind === "img" ? `صورة · ص${x.page}` : `الصفحة ${x.page}`}</span></button>`).join("")}</div>`;
+        $$("[data-i]", box).forEach((b) => b.addEventListener("click", async () => {
+          $$(".thumb", box).forEach((t) => t.classList.toggle("on", t === b));
+          setSketch(await canvasToJpeg(imgs[+b.dataset.i].canvas), "من الصك (تُحفظ مع العقار)");
+        }));
+      } catch { /* لا صور */ }
+    });
+
     $("#qgo", d).addEventListener("click", async (e) => {
-      const B = e.currentTarget, v = Object.fromEntries(new FormData(f)), qe = $("#qe", d);
+      const B = e.currentTarget, v = Object.fromEntries(new FormData(f)), qe = $("#qe", d), M = mode() === "marketing";
       const oid = p?.owner_id || f.owner_id.value, pct = Number(String(v.mgmt_fee_pct).replace("٫", "."));
-      const err = !oid ? "اختر المالك" : v.name.trim().length < 2 ? "اكتب اسم العقار" : !(String(v.mgmt_fee_pct).trim() !== "" && pct >= 0 && pct <= 100) ? "حدّد نسبة أتعاب الإدارة حسب العقد"
-        : v.contract_start && v.contract_end && v.contract_end < v.contract_start ? "نهاية عقد الإدارة قبل بدايته" : null;
-      if (err) { qe.textContent = err; qe.hidden = false; return; }
+      const numOf = (s) => (String(s ?? "").trim() === "" ? null : Number(String(s).replace(/[,\s]/g, "").replace("٫", ".")));
+      const area = numOf(v.area), price = numOf(v.asking_price), comm = numOf(v.commission_pct);
+      const offers = $$("[name=offer]", d).filter((x) => x.checked).map((x) => x.value);
+      const err = !oid ? "اختر المالك" : v.name.trim().length < 2 ? "اكتب اسم العقار" : !v.kind ? "اختر نوع العقار"
+        : !M && !(String(v.mgmt_fee_pct).trim() !== "" && pct >= 0 && pct <= 100) ? "حدّد نسبة أتعاب الإدارة حسب العقد"
+        : M && !offers.length ? "حدّد العقار معروض لبيع أو إيجار أو استثمار"
+        : (area != null && !(area >= 0)) || (price != null && !(price >= 0)) || (comm != null && !(comm >= 0 && comm <= 100)) ? "تأكد من الأرقام (المساحة، السعر، السعي)"
+        : v.location_url.trim() && !/^https:\/\//.test(v.location_url.trim()) ? "رابط الموقع لازم يبدأ بـ https://"
+        : !M && v.contract_start && v.contract_end && v.contract_end < v.contract_start ? "نهاية عقد الإدارة قبل بدايته" : null;
+      if (err) { qe.textContent = err; qe.hidden = false; qe.scrollIntoView({ block: "nearest" }); return; }
+      const bounds = DIRS.map((dir, k) => ({ dir, len: String(v["bl" + k] || "").trim(), desc: String(v["bd" + k] || "").trim() })).filter((b) => b.len || b.desc);
       const row = { name: v.name.trim(), kind: v.kind || null, city: v.city.trim() || null, district: v.district.trim() || null, address: v.address.trim() || null, deed_no: v.deed_no.trim() || null,
-        units: v.units ? Number(v.units) : null, mgmt_fee_pct: pct, contract_ref: v.contract_ref || null, contract_start: v.contract_start || null, contract_end: v.contract_end || null, status: v.status, notes: v.notes.trim() || null };
+        deed_date: v.deed_date.trim() || null, area, plan_no: v.plan_no.trim() || null, parcel_no: v.parcel_no.trim() || null, location_url: v.location_url.trim() || null, bounds,
+        mode: M ? "marketing" : "manage", status: v.status, notes: v.notes.trim() || null,
+        ...(M ? { offer_types: offers, mkt_status: v.mkt_status, asking_price: price, price_note: v.price_note.trim() || null, commission_pct: comm, mkt_since: v.mkt_since || null, mkt_notes: v.mkt_notes.trim() || null,
+                  mgmt_fee_pct: 0, contract_ref: v.mkt_ref.trim() || null, contract_start: null, contract_end: null, units: null }
+              : { units: v.units ? Number(v.units) : null, mgmt_fee_pct: pct, contract_ref: v.contract_ref || null, contract_start: v.contract_start || null, contract_end: v.contract_end || null, offer_types: [], mkt_status: null }) };
       busy(B, true);
       try {
-        const saved = p ? await store.pm.update("pm_properties", p.id, row) : await store.pm.insert("pm_properties", { owner_id: oid, ...row });
-        const pick = new Set($$("[name=lease]", d).filter((x) => x.checked).map((x) => x.value));
+        if (deedFile) { row.deed_path = await store.propFile.upload({ id }, "deed", deedFile); row.deed_name = String(deedFile.name || "صك.pdf").slice(0, 160); }
+        if (sketchBlob) row.sketch_path = await store.propFile.upload({ id }, "sketch", sketchBlob);
+        else if (removeSketch) row.sketch_path = null;
+        const saved = p ? await store.pm.update("pm_properties", p.id, row) : await store.pm.insert("pm_properties", { id, owner_id: oid, ...row });
+        const pick = new Set(M ? [] : $$("[name=lease]", d).filter((x) => x.checked).map((x) => x.value));
         for (const l of data.leases.filter((l) => l.owner_id === oid)) {
           const want = pick.has(l.id) ? saved.id : l.property_id === saved.id ? null : l.property_id;
           if ((want || null) !== (l.property_id || null)) await store.pm.update("pm_leases", l.id, { property_id: want });
@@ -136,7 +305,7 @@ async function propDialog(data, p, ownerPre) {
       } catch (x) { qe.textContent = errText(x); qe.hidden = false; busy(B, false); }
     });
   });
-  dlg.style.maxWidth = "760px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
+  dlg.style.maxWidth = "820px"; dlg.addEventListener("close", () => { dlg.style.maxWidth = ""; if (sketchUrl) URL.revokeObjectURL(sketchUrl); }, { once: true });
 }
 
 /* ================================================================== */
@@ -221,7 +390,7 @@ async function viewReport(me, arg) {
     const [tpl, doc] = reportDoc(D, v, today, data.PR[v.prop]);
     return { v, tpl, doc, name: D.o.full_name };
   };
-  const pagesOf = (tpl, doc, opt) => renderContract(tpl, doc, opt);
+  const pagesOf = async (tpl, doc, opt) => renderContract(await withImages(tpl), doc, opt);
   $("#rpv").addEventListener("click", async (e) => {
     const B = e.currentTarget; busy(B, true);
     try {
@@ -262,31 +431,37 @@ function reportDoc(D, f, today, P) {
   const span = daysBetween(from, to) + 1;
   const nextTo = new Date(Date.parse(to + "T00:00:00Z") + span * 864e5).toISOString().slice(0, 10);
   const lines = (s) => String(s || "").split(/\r?\n/).map((x) => x.replace(/^\s*(?:[-•*]|\d+[.)-])\s*/, "").trim()).filter(Boolean);
+  const r2 = (x) => Math.round(x * 100) / 100;
 
   const inst = leases.flatMap((l) => l.inst.map((i) => ({ ...i, l })));
-  const dueP = inst.filter((i) => inP(i.due_date));
   const paidP = inst.flatMap((i) => paysOf(i).filter((p) => inP(p.paid_on)).map((p) => ({ ...p, l: i.l })));
-  const gross = paidP.reduce((s, p) => s + Number(p.amount), 0);
+  const gross = r2(paidP.reduce((s, p) => s + Number(p.amount), 0));
   const fee = Math.round(paidP.reduce((s, p) => s + Number(p.amount) * feePct(p.l, p.paid_on), 0)) / 100;
   const pcts = [...new Set(paidP.map((p) => feePct(p.l, p.paid_on)).filter((x) => x > 0))];
+  const C = collectStats(leases, from, to);
+  const ejPcts = [...new Set(C.ejarLines.map((x) => x.pct).filter((x) => x > 0))];
   const exp = expenses.filter((x) => inP(x.spent_on));
-  const expT = exp.reduce((s, x) => s + Number(x.amount), 0);
+  const expOwner = exp.filter((x) => x.on_owner !== false), expHjf = exp.filter((x) => x.on_owner === false);
+  const expT = r2(expOwner.reduce((s, x) => s + Number(x.amount), 0)), expHjfT = r2(expHjf.reduce((s, x) => s + Number(x.amount), 0));
   const outP = P ? [] : payments.filter((p) => p.status !== "void" && inP(p.issue_date));
   const outT = outP.reduce((s, p) => s + Number(p.amount || 0), 0);
-  const dueT = dueP.reduce((s, i) => s + Number(i.amount), 0), dueCollected = dueP.reduce((s, i) => s + paysOf(i).filter((p) => p.paid_on <= to).reduce((a, p) => a + Number(p.amount), 0), 0);
   const live = contracts.filter((c) => c.status !== "void");
-  const managed = D.props.filter((p) => p.status === "active" && (!P || p.id === P.id));
+  const managed = D.props.filter((p) => p.status === "active" && !isMkt(p) && (!P || p.id === P.id));
+  const mkts = D.props.filter((p) => isMkt(p) && (!P || p.id === P.id) && (p.status === "active" || String(p.updated_at || "").slice(0, 10) >= from));
+  const PN = Object.fromEntries(D.props.map((p) => [p.id, p.name]));
+  const net = r2(gross - fee - expT);
 
   const done = [
-    ...paidP.map((p) => `تحصيل دفعة ${p.l.unit_label} من ${p.l.tenant?.full_name || "المستأجر"} بمبلغ ${sar(p.amount)} ر.س بتاريخ ${fmtDate(p.paid_on)}${p.receipt_ref ? `، سند ${p.receipt_ref}` : ""}`),
-    ...exp.map((x) => `${x.description}: ${sar(x.amount)} ر.س بتاريخ ${fmtDate(x.spent_on)}`),
+    ...C.ejarLines.map((x) => `سداد دفعة ${x.unit} من ${x.tenant || "المستأجر"} عبر منصة إيجار بمبلغ ${sar(x.amount)} ر.س${x.paid ? ` بتاريخ ${fmtDate(x.paid)}` : ` (استحقاق ${fmtDate(x.due)})`}، ويُحوَّل للمالك مباشرة من المنصة`),
+    ...paidP.map((p) => `تحصيل دفعة ${p.l.unit_label} من ${p.l.tenant?.full_name || "المستأجر"} عن طريق هجف بمبلغ ${sar(p.amount)} ر.س بتاريخ ${fmtDate(p.paid_on)}${p.receipt_ref ? `، سند ${p.receipt_ref}` : ""}`),
+    ...exp.map((x) => `${x.description}${x.property_id && PN[x.property_id] && mkts.some((m) => m.id === x.property_id) ? ` (${PN[x.property_id]})` : ""}: ${sar(x.amount)} ر.س بتاريخ ${fmtDate(x.spent_on)}${x.on_owner === false ? "، على حساب هجف" : ""}`),
     ...outP.map((p) => `تحويل ${sar(p.amount)} ر.س للمالك بتاريخ ${fmtDate(p.issue_date)}، سند ${p.ref_no}`),
     ...leases.filter((l) => inP(l.start_date)).map((l) => `بدء عقد إيجار ${l.unit_label} مع ${l.tenant?.full_name || ""} حتى ${fmtDate(l.end_date)}`),
     ...(P ? [] : live.filter((c) => inP(c.issue_date)).map((c) => `إصدار ${tplById[c.data?.tpl]?.title || "عقد"} رقم ${c.ref_no}`)),
     ...(f.done_opts || []), ...lines(f.done),
   ];
   const notDone = [
-    ...inst.filter((i) => isOpen(i.l, i) && i.due_date <= to).map((i) => `دفعة ${i.l.unit_label} المستحقة في ${fmtDate(i.due_date)}: ${paidAmt(i) ? `حُصّل منها ${sar(paidAmt(i))} وبقي ${sar(remainOf(i))}` : `بمبلغ ${sar(i.amount)}`} ر.س لم تُحصَّل، متأخرة ${Math.max(0, daysBetween(i.due_date, today))} يوماً`),
+    ...inst.filter((i) => isOpen(i.l, i) && i.due_date <= to).map((i) => `دفعة ${i.l.unit_label} المستحقة في ${fmtDate(i.due_date)}: ${settledAmt(i) ? `سُدّد منها ${sar(settledAmt(i))} وبقي ${sar(remainOf(i))}` : `بمبلغ ${sar(i.amount)}`} ر.س لم تُسدَّد، متأخرة ${Math.max(0, daysBetween(i.due_date, today))} يوماً`),
     ...leases.filter((l) => l.status === "active" && l.end_date < to).map((l) => `انتهى عقد إيجار ${l.unit_label} في ${fmtDate(l.end_date)} ولم يُجدَّد بعد`),
     ...(P ? [] : live.filter((c) => !c.signed_at && c.issue_date <= to).map((c) => `${tplById[c.data?.tpl]?.title || "عقد"} رقم ${c.ref_no} بانتظار التوقيع`)),
     ...(f.pending_opts || []), ...lines(f.pending),
@@ -295,35 +470,96 @@ function reportDoc(D, f, today, P) {
     ...inst.filter((i) => isOpen(i.l, i) && i.l.status === "active" && i.due_date > to && i.due_date <= nextTo).map((i) => `دفعة ${i.l.unit_label} مستحقة في ${fmtDate(i.due_date)} بمبلغ ${sar(i.amount)} ر.س`),
     ...leases.filter((l) => l.status === "active" && l.end_date > to && daysBetween(to, l.end_date) <= 90).map((l) => `ينتهي عقد إيجار ${l.unit_label} في ${fmtDate(l.end_date)}، ونقترح البدء في التجديد أو التسويق`),
     ...managed.filter((p) => p.contract_end && p.contract_end > to && daysBetween(to, p.contract_end) <= 90).map((p) => `ينتهي عقد إدارة ${p.name} في ${fmtDate(p.contract_end)}`),
+    ...mkts.filter((p) => p.status === "active" && !MKT_DONE.includes(p.mkt_status)).map((p) => `مواصلة تسويق ${p.name}${offerTxt(p) ? ` لل${offerTxt(p).replace(/ أو /g, " أو لل")}` : ""}، ورفع العروض الواصلة لكم أولاً بأول`),
     ...(f.plan_opts || []), ...lines(f.plan),
   ];
   const kindL = { m: "شهري", q: "ربع سنوي", c: "دوري" }[f.kind] || "دوري";
   const list = (a, none) => (a.length ? [{ t: "ol", i: a }] : [{ t: "p", x: none }]);
-  const ord = ["أولاً", "ثانياً", "ثالثاً", "رابعاً", "خامساً", "سادساً", "سابعاً"];
+  const ord = ["أولاً", "ثانياً", "ثالثاً", "رابعاً", "خامساً", "سادساً", "سابعاً", "ثامناً", "تاسعاً"];
   let n = 0; const H = (x) => ({ t: "h", x: `${ord[n++]}: ${x}` });
+  const pc = (x) => (C.dueT ? ` (${x}٪)` : "");
+
+  // الملخص المالي: التحصيل، ثم حساب المالك لدى هجف
+  const hasRent = leases.length > 0;
+  const colRows = hasRent ? [["التحصيل", "المبلغ (ر.س)"], ["الإيجارات المستحقة خلال الفترة", sar(C.dueT)],
+    ["المحصّل عبر منصة إيجار حتى نهاية الفترة (حُوّل للمالك مباشرة)", `${sar(C.ejarDue)}${pc(C.ejarPct)}`],
+    ...(C.hjfDue ? [["المحصّل عن طريق هجف حتى نهاية الفترة", `${sar(C.hjfDue)}${pc(C.hjfPct)}`]] : []),
+    ["المتبقي غير المسدَّد من مستحقات الفترة", `${sar(C.rest)}${C.dueT ? ` (${Math.max(0, 100 - C.ejarPct - C.hjfPct)}٪)` : ""}`],
+    ...(C.ejarT && C.ejarT !== C.ejarDue ? [["إجمالي ما سُدّد عبر إيجار خلال الفترة (يشمل دفعات فترات أخرى)", sar(C.ejarT)]] : [])] : [];
+  const accRows = [
+    ...(gross ? [["المحصّل عن طريق هجف خلال الفترة", sar(gross)]] : []),
+    ...(fee ? [[`يُخصم: أتعاب الإدارة (${pcts.length === 1 ? pcts[0] + "٪" : "حسب العقار"})`, `(${sar(fee)})`]] : []),
+    ...(expT ? [["يُخصم: مصروفات على حساب المالك", `(${sar(expT)})`]] : []),
+    ...(gross || expT ? [[net >= 0 ? "**صافي المستحق للمالك لدى هجف عن الفترة**" : "**المستحق لهجف على المالك عن الفترة**", `**${sar(Math.abs(net))}**`]] : []),
+    ...(!P && (outT || gross) ? [["المحوّل للمالك خلال الفترة", sar(outT)]] : []),
+    ...(C.ejarFee ? [[`أتعاب الإدارة على المحصّل عبر إيجار (${ejPcts.length === 1 ? ejPcts[0] + "٪" : "حسب العقار"})، تصدر بها فاتورة`, sar(C.ejarFee)]] : []),
+    ...(expHjfT ? [["مصروفات تحمّلتها هجف (للعلم، لا تُخصم من المالك)", sar(expHjfT)]] : []),
+  ];
+
+  // العقارات قيد التسويق
+  const mktBlocks = mkts.flatMap((p, k) => {
+    const xs = expenses.filter((x) => x.property_id === p.id), xsP = xs.filter((x) => inP(x.spent_on)), sum = (a) => a.reduce((s, x) => s + Number(x.amount), 0);
+    const loc = [p.district ? `حي ${p.district}` : "", p.city].filter(Boolean).join("، ");
+    return [
+      { t: "p", x: `**${k + 1}. ${p.name}**` },
+      { t: "tbl", head: false, r: [
+        ["نوع العقار", p.kind || "—"], ...(loc ? [["الموقع", loc + (p.address ? `، ${p.address}` : "")]] : []),
+        ...(p.plan_no || p.parcel_no ? [["المخطط / القطعة", [p.plan_no ? `مخطط ${p.plan_no}` : "", p.parcel_no ? `قطعة ${p.parcel_no}` : ""].filter(Boolean).join("، ")]] : []),
+        ...(p.area ? [["المساحة", `${sar(p.area).replace(/\.00$/, "")} م²`]] : []),
+        ...(p.deed_no ? [["رقم الصك", `${p.deed_no}${p.deed_date ? ` بتاريخ ${p.deed_date}` : ""}`]] : []),
+        ["معروض لـ", offerTxt(p) || "—"],
+        ...(p.asking_price ? [["السعر المطلوب", `${sar(p.asking_price)} ر.س${p.price_note ? ` (${p.price_note})` : ""}`]] : []),
+        ["حالة التسويق", p.status === "active" ? MKT[p.mkt_status] || "قيد التسويق" : "انتهى التسويق مع هجف"],
+        ...(p.mkt_since ? [["في التسويق منذ", fmtDate(p.mkt_since)]] : []),
+        ["مصروفات التسويق خلال الفترة", `${sar(sum(xsP))} ر.س${xsP.some((x) => x.on_owner === false) ? ` (منها ${sar(sum(xsP.filter((x) => x.on_owner === false)))} على حساب هجف)` : ""}`],
+        ["إجمالي مصروفات التسويق حتى تاريخه", `${sar(sum(xs.filter((x) => x.spent_on <= to)))} ر.س`],
+        ...(p.mkt_notes ? [["آخر المستجدات", p.mkt_notes]] : []),
+      ] },
+      ...((p.bounds || []).length ? [{ t: "tbl", r: [["الاتجاه", "الطول", "الحد"], ...p.bounds.map((b) => [b.dir, b.len ? `${b.len} م` : "—", b.desc || "—"])] }] : []),
+      ...(p.sketch_path ? [{ t: "img", path: p.sketch_path, cap: `كروكي ${p.name}`, h: 52 }] : []),
+      ...(xsP.length ? [{ t: "tbl", r: [["التاريخ", "مصروف التسويق", "على حساب", "المبلغ"], ...xsP.sort((a, b) => a.spent_on.localeCompare(b.spent_on)).map((x) => [fmtDate(x.spent_on), x.description, x.on_owner === false ? "هجف" : "المالك", sar(x.amount)])] }] : []),
+    ];
+  });
 
   const blocks = [
     { t: "p", x: `السادة/ **${o.full_name}** المحترمين،` },
-    { t: "p", x: `نرفق لكم التقرير ال${kindL} عن الفترة من ${fmtDate(from)} إلى ${fmtDate(to)}${P ? ` لعقار **${P.name}**` : ""}، ويتضمن ملخص التحصيل والمصروفات، وما تم إنجازه، وما يحتاج متابعة أو قراراً منكم، والأعمال المخططة للفترة القادمة.` },
+    { t: "p", x: `نرفق لكم التقرير ال${kindL} عن الفترة من ${fmtDate(from)} إلى ${fmtDate(to)}${P ? ` لعقار **${P.name}**` : ""}، ويتضمن ${[hasRent ? "ملخص التحصيل والمصروفات" : "", mkts.length ? "العقارات التي نسوّقها لكم" : "", "ما تم إنجازه، وما يحتاج متابعة أو قراراً منكم، والأعمال المخططة للفترة القادمة"].filter(Boolean).join("، و")}.` },
     H("بيانات التقرير"),
     { t: "tbl", head: false, r: [["المالك", o.full_name], ...(P ? [["العقار", [P.name, P.kind, P.district, P.city].filter(Boolean).join("، ")]] : managed.length ? [["العقارات المُدارة", managed.map((p) => p.name).join("، ")]] : []),
-      ["الفترة", `${fmtDate(from)} إلى ${fmtDate(to)} (${kindL})`], ["عدد عقود الإيجار السارية", String(leases.filter((l) => l.status === "active").length)]] },
-    H("الملخص المالي"),
-    { t: "tbl", r: [["البند", "المبلغ (ر.س)"], ["الإيجارات المستحقة خلال الفترة", sar(dueT)], ["المحصّل منها حتى نهاية الفترة", `${sar(dueCollected)}${dueT ? ` (${Math.round((dueCollected / dueT) * 100)}٪)` : ""}`],
-      ["إجمالي المحصّل خلال الفترة", sar(gross)], ...(fee ? [[`أتعاب الإدارة (${pcts.length === 1 ? pcts[0] + "٪" : "حسب العقار"})`, `(${sar(fee)})`]] : []), ["المصروفات على العقار", `(${sar(expT)})`],
-      ["**صافي المستحق للمالك عن الفترة**", `**${sar(gross - fee - expT)}**`], ...(P ? [] : [["المحوّل للمالك خلال الفترة", sar(outT)]])] },
-    ...(leases.length ? [H("الوحدات وعقود الإيجار"),
-      { t: "tbl", r: [["الوحدة", "المستأجر", "نهاية العقد", "مستحق الفترة", "المحصّل"], ...leases.filter((l) => l.status === "active" || inP(l.end_date)).map((l) => {
-        const d = l.inst.filter((i) => inP(i.due_date)); return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(d.reduce((s, i) => s + Number(i.amount), 0)), sar(d.reduce((s, i) => s + settledAmt(i), 0))]; })] }] : []),
+      ...(!P && mkts.length ? [["عقارات قيد التسويق", mkts.map((p) => p.name).join("، ")]] : []),
+      ["الفترة", `${fmtDate(from)} إلى ${fmtDate(to)} (${kindL})`], ...(hasRent ? [["عدد عقود الإيجار السارية", String(leases.filter((l) => l.status === "active").length)]] : [])] },
+    ...(colRows.length || accRows.length ? [H("الملخص المالي"), ...(colRows.length ? [{ t: "tbl", r: colRows }] : []),
+      ...(hasRent && C.ejarDue ? [{ t: "p", x: "المستأجر يسدد عبر منصة إيجار، وتحوّل المنصة المبلغ لحساب المالك مباشرة خلال ٥ أيام عمل تقريباً، فلا يمر على حساب هجف." }] : []),
+      ...(accRows.length ? [{ t: "tbl", r: [["حساب المالك لدى هجف", "المبلغ (ر.س)"], ...accRows] }] : [])] : []),
+    ...(hasRent ? [H("الوحدات وعقود الإيجار"),
+      { t: "tbl", r: [["الوحدة", "المستأجر", "نهاية العقد", "مستحق الفترة", "المسدَّد", "النسبة"], ...leases.filter((l) => l.status === "active" || inP(l.end_date)).map((l) => {
+        const d = l.inst.filter((i) => inP(i.due_date)), dt = d.reduce((s, i) => s + Number(i.amount), 0), st = d.reduce((s, i) => s + settledAmt(i), 0);
+        return [l.unit_label, l.tenant?.full_name || "", fmtDate(l.end_date), sar(dt), `${sar(st)}${d.some((i) => ejarAmt(i)) ? " (إيجار)" : ""}`, dt ? `${Math.round((st / dt) * 100)}٪` : "—"]; })] }] : []),
+    ...(mkts.length ? [H("العقارات قيد التسويق"), ...mktBlocks] : []),
     H("ما تم خلال الفترة"), ...list(done, "لا توجد أعمال مسجلة خلال هذه الفترة."),
     H("ما لم يتم أو يحتاج قراركم"), ...list(notDone, "لا توجد بنود معلّقة، والحمد لله."),
     H("خطة الفترة القادمة"), ...list(next, "لا توجد مواعيد أو استحقاقات قريبة."),
-    { t: "p", x: "تُعد الأرقام الواردة في هذا التقرير مستخرجة من سجلات هجف حتى تاريخ إصداره، وتُعتمد المبالغ النهائية من كشف الحساب والسندات الرسمية. لأي استفسار أو ملاحظة يسعدنا تواصلكم." },
+    { t: "p", keep: true, x: "تُعد الأرقام الواردة في هذا التقرير مستخرجة من سجلات هجف حتى تاريخ إصداره، وتُعتمد المبالغ النهائية من كشف الحساب والسندات الرسمية. لأي استفسار أو ملاحظة يسعدنا تواصلكم." },
     { t: "tbl", r: [["أعدّه", "اعتمده", "الختم"], ["", "", ""]] },
   ];
   const tpl = { id: "owner-report", kind: "form", title: `تقرير ${kindL} للمالك`, en: "OWNER PERIODIC REPORT", initials: [], groups: [], blocks,
     refLabel: "الفترة", micro: "صدر إلكترونياً من نظام هجف العقارية للاطلاع، وتُعتمد المبالغ من السندات وكشف الحساب" };
   return [tpl, { issue_date: today, ref_no: `${fmtDate(from)} – ${fmtDate(to)}`, data: {} }];
+}
+
+/** صور الكروكي في التقرير: تُجلب وقت الطباعة من الحاوية الخاصة (لا تُخزّن داخل التقرير) */
+export async function withImages(tpl) {
+  if (!tpl.blocks.some((b) => b.t === "img" && b.path && !b.src)) return tpl;
+  const blocks = await Promise.all(tpl.blocks.map(async (b) => {
+    if (b.t !== "img" || b.src || !b.path) return b;
+    try {
+      const u = await store.propFile.url(b.path); if (!u) return null;
+      const blob = await (await fetch(u)).blob();
+      const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      return { ...b, src };
+    } catch { return null; }
+  }));
+  return { ...tpl, blocks: blocks.filter(Boolean) };
 }
 
 /* ================================================================== */
@@ -362,7 +598,7 @@ async function viewDocs(me) {
       try {
         const name = O[d.owner_id]?.full_name || "";
         if (d.kind === "statement") downloadBlob(await renderToPdf(renderStatement(d.data.s, op), { size: "a4", ref: `Statement ${d.period_from} ${d.period_to}` }), `${op.draft ? "مسودة " : ""}كشف حساب ${name} ${d.period_from} - ${d.period_to}.pdf`);
-        else downloadBlob(await pagesToPdf(await renderContract(d.data.tpl, d.data.doc, op), { ref: `Owner report ${d.period_from} ${d.period_to}`, title: `تقرير ${name}` }), `${op.draft ? "مسودة " : ""}تقرير ${name} ${d.period_from} - ${d.period_to}.pdf`);
+        else downloadBlob(await pagesToPdf(await renderContract(await withImages(d.data.tpl), d.data.doc, op), { ref: `Owner report ${d.period_from} ${d.period_to}`, title: `تقرير ${name}` }), `${op.draft ? "مسودة " : ""}تقرير ${name} ${d.period_from} - ${d.period_to}.pdf`);
       } catch (x) { toast(errText(x), true); } finally { busy(b, false); }
     }));
     $$("[data-dv]", view).forEach((b) => b.addEventListener("click", async () => {

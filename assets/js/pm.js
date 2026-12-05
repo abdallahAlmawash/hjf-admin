@@ -66,6 +66,26 @@ export function feePct(l, date) {
   if (p.status === "ended" && !p.contract_end) return 0;
   return Number(p.mgmt_fee_pct);
 }
+/* ---------- التحصيل خلال فترة ----------
+   المستأجر يدفع عبر منصة إيجار ويُحوَّل المبلغ للمالك مباشرة (بدون سند ولا يمر على هجف)،
+   أو يُحصَّل عن طريق هجف بسند قبض. السداد عبر إيجار بدون تاريخ يُحسب بتاريخ استحقاق الدفعة. */
+export const ejarDay = (e, i) => e.paid_on || i.due_date;
+const r2 = (x) => Math.round(x * 100) / 100;
+export function collectStats(leases, from, to) {
+  const inst = leases.flatMap((l) => l.inst.map((i) => ({ i, l })));
+  const due = inst.filter(({ i }) => i.due_date >= from && i.due_date <= to);
+  const dueT = r2(due.reduce((s, { i }) => s + Number(i.amount), 0));
+  const ejarDue = r2(due.reduce((s, { i }) => s + (i.ejar || []).filter((e) => ejarDay(e, i) <= to).reduce((a, e) => a + Number(e.amount), 0), 0));
+  const hjfDue = r2(due.reduce((s, { i }) => s + paysOf(i).filter((p) => p.paid_on <= to).reduce((a, p) => a + Number(p.amount), 0), 0));
+  const ejarLines = inst.flatMap(({ i, l }) => (i.ejar || []).filter((e) => { const d = ejarDay(e, i); return d >= from && d <= to; })
+    .map((e) => { const amount = Number(e.amount), pct = feePct(l, ejarDay(e, i)); return { unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: e.paid_on || null, amount, pct, fee: r2((amount * pct) / 100) }; }))
+    .sort((a, b) => (a.paid || a.due).localeCompare(b.paid || b.due));
+  const pctOf = (x) => (dueT ? Math.round((x / dueT) * 100) : 0);
+  return { dueT, ejarDue, hjfDue, rest: r2(Math.max(0, dueT - ejarDue - hjfDue)), ejarPct: pctOf(ejarDue), hjfPct: pctOf(hjfDue),
+    ejarLines, ejarT: r2(ejarLines.reduce((s, x) => s + x.amount, 0)), ejarFee: r2(ejarLines.reduce((s, x) => s + x.fee, 0)) };
+}
+const OFFER_L = { sale: "بيع", rent: "إيجار", invest: "استثمار" };
+const MKT_L = { preparing: "قيد التجهيز", marketing: "قيد التسويق", negotiating: "مفاوضات جارية", reserved: "محجوز (عربون)", sold: "تم البيع", rented: "تم التأجير", invested: "تم الاستثمار", paused: "متوقف مؤقتاً" };
 export const propLabel = (p) => (p ? `${p.name}${Number(p.mgmt_fee_pct) ? ` · أتعاب ${Number(p.mgmt_fee_pct)}٪` : ""}` : "بدون إدارة أملاك");
 
 /* ---------- تحميل البيانات ---------- */
@@ -625,7 +645,7 @@ async function viewStatement(me, arg) {
   const fillProps = () => {
     const ps = data.props.filter((p) => p.owner_id === f.owner.value);
     const cur = f.prop.value || pre.prop || "";
-    f.prop.innerHTML = `<option value="">كل عقود المالك</option>${ps.map((p) => `<option value="${p.id}"${cur === p.id ? " selected" : ""}>${esc(p.name)} · أتعاب ${Number(p.mgmt_fee_pct)}٪</option>`).join("")}`;
+    f.prop.innerHTML = `<option value="">كل عقارات المالك</option>${ps.map((p) => `<option value="${p.id}"${cur === p.id ? " selected" : ""}>${esc(p.name)} · ${p.mode === "marketing" ? "قيد التسويق" : `أتعاب ${Number(p.mgmt_fee_pct)}٪`}</option>`).join("")}`;
   };
   const inPeriod = (x) => x.owner_id === f.owner.value && x.spent_on >= f.from.value && x.spent_on <= f.to.value && (!f.prop.value || x.property_id === f.prop.value);
   const compute = () => {
@@ -635,13 +655,23 @@ async function viewStatement(me, arg) {
     const lines = mine.flatMap((l) => l.inst.flatMap((i) => paysOf(i).filter((p) => p.paid_on >= from && p.paid_on <= to)
       .map((p) => { const pct = feePct(l, p.paid_on), amount = Number(p.amount); return { unit: l.unit_label, tenant: l.tenant?.full_name || "", due: i.due_date, paid: p.paid_on, ref: p.receipt_ref || "", amount, pct, fee: Math.round(amount * pct) / 100 }; })))
       .sort((a, b) => a.paid.localeCompare(b.paid));
-    const expenses = data.expenses.filter(inPeriod).map((x) => ({ spent_on: x.spent_on, description: x.description, amount: Number(x.amount) }));
+    const PN = Object.fromEntries(data.props.map((p) => [p.id, p.name]));
+    const exAll = data.expenses.filter(inPeriod).map((x) => ({ spent_on: x.spent_on, description: x.description + (x.property_id && data.PR[x.property_id]?.mode === "marketing" ? ` (${PN[x.property_id]})` : ""), amount: Number(x.amount), on_owner: x.on_owner !== false, property_id: x.property_id || null }));
+    const expenses = exAll.filter((x) => x.on_owner), hjfExp = exAll.filter((x) => !x.on_owner);
     const pending = mine.flatMap((l) => l.inst.filter((i) => isOpen(l, i) && i.due_date <= to).map((i) => ({ unit: l.unit_label, tenant: l.tenant?.full_name, due: i.due_date, amount: remainOf(i) })));
-    return { owner: { full_name: o.full_name, iban: o.iban || "" }, property: P ? { name: P.name, pct: Number(P.mgmt_fee_pct) } : null, from, to, lines, expenses, pending, note: f.note.value.trim(), issued: editDoc?.data?.s?.issued || today };
+    const C = collectStats(mine, from, to);
+    const col = { dueT: C.dueT, ejarDue: C.ejarDue, ejarPct: C.ejarPct, hjfDue: C.hjfDue, hjfPct: C.hjfPct, rest: C.rest, ejarT: C.ejarT, ejarFee: C.ejarFee };
+    const sumX = (pid, pred) => data.expenses.filter((x) => x.property_id === pid && pred(x)).reduce((a, x) => a + Number(x.amount), 0);
+    const mkt = data.props.filter((p) => p.owner_id === o.id && p.mode === "marketing" && (!pid || p.id === pid) && (p.status === "active" || String(p.updated_at || "").slice(0, 10) >= from))
+      .map((p) => ({ name: p.name, kind: p.kind || "", loc: [p.district ? `حي ${p.district}` : "", p.city].filter(Boolean).join("، "), area: p.area ? Number(p.area) : null, plan: p.plan_no || "", parcel: p.parcel_no || "", deed: p.deed_no || "",
+        offer: (p.offer_types || []).map((k) => OFFER_L[k]).filter(Boolean).join(" / "), price: p.asking_price != null ? Number(p.asking_price) : null, status: p.status === "active" ? MKT_L[p.mkt_status] || "قيد التسويق" : "انتهى التسويق",
+        expP: sumX(p.id, (x) => x.spent_on >= from && x.spent_on <= to), expHjfP: sumX(p.id, (x) => x.on_owner === false && x.spent_on >= from && x.spent_on <= to), expAll: sumX(p.id, (x) => x.spent_on <= to) }));
+    return { owner: { full_name: o.full_name, iban: o.iban || "" }, property: P ? { name: P.name, pct: Number(P.mgmt_fee_pct) } : null, from, to, lines, expenses, hjfExp, pending, ejar: C.ejarLines, col, mkt,
+      note: f.note.value.trim(), issued: editDoc?.data?.s?.issued || today };
   };
   const drawExp = () => {
     const xs = data.expenses.filter(inPeriod).sort((a, b) => a.spent_on.localeCompare(b.spent_on));
-    $("#expl").innerHTML = !f.owner.value ? "" : xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}</small></span><b class="ltr">${sar(x.amount)}</b>${M && !locked ? '<button class="btn ghost sm" type="button" data-delx>حذف</button>' : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:14px;margin:0 0 8px">لا توجد مصروفات في هذه الفترة.</p>';
+    $("#expl").innerHTML = !f.owner.value ? "" : xs.length ? `<ul class="explist">${xs.map((x) => `<li data-id="${x.id}"><span>${esc(x.description)}<small class="muted"> · ${fmtDate(x.spent_on)}${x.property_id && data.PR[x.property_id] ? ` · ${esc(data.PR[x.property_id].name)}` : ""}${x.on_owner === false ? " · على حساب هجف (لا يُخصم)" : ""}</small></span><b class="ltr">${sar(x.amount)}</b>${M && !locked ? '<button class="btn ghost sm" type="button" data-delx>حذف</button>' : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:14px;margin:0 0 8px">لا توجد مصروفات في هذه الفترة.</p>';
     $$("[data-delx]", f).forEach((b) => b.addEventListener("click", () => {
       const x = data.expenses.find((e) => e.id === b.closest("li").dataset.id);
       deleteItemDialog("pm_owner_expenses", x.id, `المصروف «${x.description}» (${sar(x.amount)} ر.س)`, () => { data.expenses = data.expenses.filter((e) => e.id !== x.id); draw(); });

@@ -80,7 +80,7 @@ function pieces(tpl, v, draft) {
     if (!extraDone && b.t === "h" && (b.sig || SIG_HEADS.includes(b.x))) { out.push(...extra); extraDone = true; }
     const el = document.createElement("div");
     if (b.t === "h") { el.className = "c-h"; el.innerHTML = fill(b.x, v, draft); el.dataset.keep = "1"; out.push(el); olN = 0; continue; }
-    if (b.t === "p") { el.className = "c-p"; el.innerHTML = fill(b.x, v, draft); out.push(el); continue; }
+    if (b.t === "p") { el.className = "c-p"; el.innerHTML = fill(b.x, v, draft); if (b.keep) el.dataset.keep = "1"; out.push(el); continue; }
     if (b.t === "ol" || b.t === "ul") {
       // البند قد يكون نصاً، أو {x, when, sub:[...]} لبند مشروط أو بنقاط فرعية
       b.i.forEach((it) => {
@@ -109,6 +109,15 @@ function pieces(tpl, v, draft) {
         : Array.from({ length: b.blank || 3 }, () => b.cols.map(() => ""));
       el.className = "c-tbl";
       el.innerHTML = `<table><tr><th>م</th>${b.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map((r, i) => `<tr><td>${i + 1}</td>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+      out.push(el);
+      continue;
+    }
+    if (b.t === "img") {
+      // صورة (مثل كروكي الصك) بارتفاع ثابت حتى يُحسب تقسيم الصفحات قبل تحميلها
+      if (!b.src) continue;
+      el.className = "c-img";
+      el.style.cssText = `height:${(b.h || 60) + (b.cap ? 5 : 0)}mm;margin:1mm 0 3mm;text-align:center`;
+      el.innerHTML = `<img src="${esc(b.src)}" alt="" style="height:${b.h || 60}mm;max-width:100%;object-fit:contain;border:0.15mm solid #D9C8B6;background:#fff">${b.cap ? `<div style="font-size:2.9mm;color:#7A6A6C;margin-top:1mm">${esc(b.cap)}</div>` : ""}`;
       out.push(el);
       continue;
     }

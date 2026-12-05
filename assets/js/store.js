@@ -82,6 +82,7 @@ function safeStorage(kind) {
 function demoPm(by) {
   const t = riyadhToday(), id = () => crypto.randomUUID();
   const add = (iso, m) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString().slice(0, 10); };
+  const addDaysIso = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
   const o1 = { id: id(), full_name: "فهد بن ناصر الدوسري (تجريبي)", phone: "966541112222", mgmt_fee_pct: 0, iban: "SA0380000000608010167519" };
   const o2 = { id: id(), full_name: "نورة العبدالله (تجريبي)", phone: "966553334444", mgmt_fee_pct: 0 };
   const pr1 = { id: id(), owner_id: o1.id, name: "أدوار القيروان (تجريبي)", kind: "أدوار / شقق", city: "الرياض", district: "القيروان", units: 3, mgmt_fee_pct: 5, contract_ref: null, contract_start: add(t, -12), contract_end: null, status: "active" };
@@ -92,14 +93,17 @@ function demoPm(by) {
     { o: o1, t: tn[1], unit: "أدوار القيروان، الدور الأول", start: add(t, -4), rent: 52000, cycle: "quarterly", ejar: "10293847562" },
     { o: o2, t: tn[2], unit: "معرض تجاري، طريق الملك فهد", start: add(t, -7), rent: 120000, cycle: "monthly", ejar: "20193847563" },
   ];
-  const leases = [], inst = [];
+  const leases = [], inst = [], ejarPays = [];
   for (const x of L) {
     const l = { id: id(), owner_id: x.o.id, property_id: x.o === o1 ? pr1.id : null, tenant_id: x.t.id, unit_label: x.unit, ejar_no: x.ejar, start_date: x.start, end_date: add(x.start, 12), annual_rent: x.rent, cycle: x.cycle, deposit: 0, status: "active", created_by: by };
     leases.push(l);
     const step = { monthly: 1, quarterly: 3, semiannual: 6 }[x.cycle], n = 12 / step;
     for (let i = 0; i < n; i++) {
       const due = add(x.start, i * step), paid = due < add(t, -1) && !(x.cycle === "monthly" && due > add(t, -2));
-      inst.push({ id: id(), lease_id: l.id, seq: i + 1, due_date: due, amount: x.rent / n, paid_at: paid ? due : null, receipt_ref: paid ? "سند سابق" : null });
+      // ملاك إدارة الأملاك يحصّلون عبر منصة إيجار (يحوَّل للمالك مباشرة)، والباقي بسند
+      const viaEjar = paid && x.o === o1, row = { id: id(), lease_id: l.id, seq: i + 1, due_date: due, amount: x.rent / n, paid_at: paid && !viaEjar ? due : null, receipt_ref: paid && !viaEjar ? "سند سابق" : null };
+      inst.push(row);
+      if (viaEjar) ejarPays.push({ id: id(), installment_id: row.id, amount: row.amount, paid_on: addDaysIso(due, 3), created_by: by, created_at: new Date().toISOString() });
     }
   }
   const org_reminders = [
@@ -112,12 +116,21 @@ function demoPm(by) {
     { title: "بيع فيلا حي الملقا (تجريبي)", deal_type: "بيع", deal_date: add(t, -1), client: "خالد السبيعي", deal_value: 2750000, commission: 68750, employee_id: by, employee_pct: 25, paid_ref: null },
     { title: "تأجير معرض طريق الملك فهد (تجريبي)", deal_type: "تأجير", deal_date: add(t, -2), client: "مؤسسة الأفق التجارية", deal_value: 120000, commission: 6000, employee_id: by, employee_pct: 30, paid_ref: "سند سابق" },
   ].map((r) => ({ id: id(), ...r }));
-  return { pm_owners: [o1, o2], pm_properties: [pr1], pm_owner_docs: [], pm_tenants: tn, pm_leases: leases, pm_installments: inst, pm_owner_expenses: [], org_reminders, fin_deals };
+  const pr2 = { id: id(), owner_id: o1.id, name: "أرض النرجس، قطعة ٥١٢ (تجريبي)", kind: "أرض سكنية", city: "الرياض", district: "النرجس", mgmt_fee_pct: 0, status: "active", mode: "marketing",
+    offer_types: ["sale", "invest"], mkt_status: "marketing", asking_price: 1850000, price_note: "قابل للتفاوض", commission_pct: 2.5, mkt_since: add(t, -2), deed_no: "310112345678", deed_date: "1445/05/20 هـ",
+    area: 612.5, plan_no: "3/2845", parcel_no: "512", bounds: [{ dir: "شمالاً", len: "25", desc: "شارع عرض 20م" }, { dir: "جنوباً", len: "25", desc: "القطعة رقم 513" }, { dir: "شرقاً", len: "24.5", desc: "ممر مشاة عرض 6م" }, { dir: "غرباً", len: "24.5", desc: "القطعة رقم 510" }],
+    mkt_notes: "عُرضت على ٣ مستثمرين ووصل عرض مبدئي ١٬٧٢٠٬٠٠٠ ر.س، ونتفاوض للوصول للسعر المطلوب." };
+  const pm_owner_expenses = [
+    { id: id(), owner_id: o1.id, property_id: pr2.id, spent_on: add(t, -1).slice(0, 8) + "05", description: "تصوير جوي للأرض بالدرون", amount: 1200, category: "تسويق", on_owner: false },
+    { id: id(), owner_id: o1.id, property_id: pr2.id, spent_on: add(t, -1).slice(0, 8) + "12", description: "إعلانات ممولة (سناب وإنستغرام)", amount: 1500, category: "تسويق", on_owner: true },
+    { id: id(), owner_id: o1.id, property_id: pr1.id, spent_on: add(t, -1).slice(0, 8) + "18", description: "صيانة سباكة، الدور الأول", amount: 650, on_owner: true },
+  ];
+  return { pm_owners: [o1, o2], pm_properties: [pr1, pr2], pm_owner_docs: [], pm_tenants: tn, pm_leases: leases, pm_installments: inst, pm_ejar_payments: ejarPays, pm_owner_expenses, org_reminders, fin_deals };
 }
 
 function demoStore() {
   const localStorage = safeStorage("localStorage"), sessionStorage = safeStorage("sessionStorage");
-  const KEY = "hjf_demo_v4", SKEY = "hjf_demo_session";
+  const KEY = "hjf_demo_v5", SKEY = "hjf_demo_session";
   const load = () => JSON.parse(localStorage.getItem(KEY) || "null");
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
   const randHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -436,6 +449,14 @@ function demoStore() {
       async update(id, patch) { need("staff.files"); const db = load(); const r = db.pm.staff_files.find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
       async url(row) { need("staff.files"); return window.__staffFiles?.[row.id] || null; },
     },
+    /* صك العقار وصورة الكروكي: في وضع التجربة تبقى في ذاكرة الصفحة فقط */
+    propFile: {
+      async upload(prop, kind, blob) {
+        need("pm.manage"); const path = `prop/${prop.id}/${kind}-${Date.now()}.${kind === "deed" ? "pdf" : "jpg"}`;
+        (window.__propFiles ||= {})[path] = URL.createObjectURL(blob); return path;
+      },
+      async url(path) { need("pm.view"); return window.__propFiles?.[path] || null; },
+    },
     /* ملف عقد الإيجار: في وضع التجربة يبقى في ذاكرة الصفحة فقط */
     leaseFile: {
       async upload(lease, file) {
@@ -729,6 +750,19 @@ function supaStore() {
       async update(id, patch) { return check(await sb.from("staff_files").update(patch).eq("id", id).select().single()); },
       async url(row) {
         const { data, error } = await sb.storage.from("documents").createSignedUrl(row.path, 120);
+        if (error) throw new AppError("bad", error.message);
+        return data.signedUrl;
+      },
+    },
+    propFile: {
+      async upload(prop, kind, blob) {
+        const path = `prop/${prop.id}/${kind}-${Date.now()}.${kind === "deed" ? "pdf" : "jpg"}`;
+        check(await sb.storage.from("documents").upload(path, blob, { contentType: kind === "deed" ? "application/pdf" : "image/jpeg", upsert: false }));
+        return path;
+      },
+      async url(path) {
+        if (!path) return null;
+        const { data, error } = await sb.storage.from("documents").createSignedUrl(path, 120);
         if (error) throw new AppError("bad", error.message);
         return data.signedUrl;
       },

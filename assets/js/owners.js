@@ -2,7 +2,7 @@
 import { store, can, localPhone, riyadhToday } from "./store.js";
 import { $, $$, esc, view, icon, toast, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
-import { loadAll, leaseState, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt } from "./pm.js";
+import { loadAll, leaseState, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt, ejarDay } from "./pm.js";
 import { tplById, expiryOf, expiryTag } from "./contracts.js";
 import { renderContract } from "./doc-contract.js";
 import { pagesToPdf, downloadBlob, renderToPdf } from "./pdf.js";
@@ -46,10 +46,12 @@ async function viewOwner(me, id) {
   const active = leases.filter((l) => l.status === "active");
   const inst = leases.flatMap((l) => l.inst.map((i) => ({ ...i, l })));
   const collectedY = inst.flatMap((i) => paysOf(i)).filter((p) => p.paid_on?.startsWith(year)).reduce((s, p) => s + Number(p.amount), 0);
+  const ejarY = inst.flatMap((i) => (i.ejar || []).filter((e) => ejarDay(e, i).startsWith(year))).reduce((s, e) => s + Number(e.amount), 0);
   const overdue = inst.filter((i) => isOpen(i.l, i) && i.due_date < today);
   const paidOut = payments.filter((p) => p.status !== "void" && p.issue_date.startsWith(year)).reduce((s, p) => s + Number(p.amount || 0), 0);
   const services = [...new Set(contracts.filter((c) => c.status !== "void").map((c) => SERVICE[c.data?.tpl]).filter(Boolean))];
-  if (managed.length && !services.includes("إدارة أملاك")) services.unshift("إدارة أملاك");
+  if (managed.some((p) => p.mode !== "marketing") && !services.includes("إدارة أملاك")) services.unshift("إدارة أملاك");
+  if (managed.some((p) => p.mode === "marketing") && !services.includes("تسويق ووساطة")) services.push("تسويق ووساطة");
 
   const tbl = (head, rows, empty) => rows.length ? `<div class="scroll"><table class="t"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<div class="empty">${empty}</div>`;
   const docBtn = (r) => `<button class="btn ghost sm" data-dl="${r.id}" title="تنزيل">${icon("dl")}<span class="sr">تنزيل</span></button>`;
@@ -59,12 +61,13 @@ async function viewOwner(me, id) {
       <div><span>الجوال</span><b class="ltr num">${o.phone ? localPhone(o.phone) : "—"}</b></div>
       <div><span>الهوية / السجل</span><b class="ltr num">${esc(o.national_id || "—")}</b></div>
       <div><span>الآيبان</span><b class="ltr num">${esc(o.iban || "—")}</b></div>
-      <div><span>إدارة الأملاك</span><b>${managed.length ? managed.map((p) => `${esc(p.name)} <small class="muted">${Number(p.mgmt_fee_pct)}٪</small>`).join("، ") : '<span class="muted" style="font-weight:400">بدون إدارة (لا أتعاب)</span>'}</b></div>
+      <div><span>إدارة الأملاك</span><b>${managed.filter((p) => p.mode !== "marketing").length ? managed.filter((p) => p.mode !== "marketing").map((p) => `${esc(p.name)} <small class="muted">${Number(p.mgmt_fee_pct)}٪</small>`).join("، ") : '<span class="muted" style="font-weight:400">بدون إدارة (لا أتعاب)</span>'}</b></div>
+      ${managed.some((p) => p.mode === "marketing") ? `<div><span>قيد التسويق</span><b>${managed.filter((p) => p.mode === "marketing").map((p) => esc(p.name)).join("، ")}</b></div>` : ""}
       <div><span>الخدمات</span><b>${services.length ? services.join("، ") : "—"}</b></div>
     </div></section>
     <div class="stats">
       <div class="stat"><span>عقود إيجار سارية</span><b>${active.length}</b></div>
-      <div class="stat"><span>المحصّل في ${year}</span><b>${sar(collectedY)}<small>ر.س</small></b></div>
+      <div class="stat"><span>المسدَّد في ${year}</span><b>${sar(collectedY + ejarY)}<small>ر.س${ejarY ? ` · منها ${sar(ejarY)} عبر إيجار للمالك مباشرة` : ""}</small></b></div>
       <div class="stat"><span>دفعات متأخرة</span><b>${overdue.length}${overdue.length ? `<small> · ${sar(overdue.reduce((s, i) => s + remainOf(i), 0))} ر.س</small>` : ""}</b></div>
       <div class="stat"><span>المحوّل للمالك في ${year}</span><b>${sar(paidOut)}<small>ر.س</small></b></div>
     </div>
@@ -72,7 +75,7 @@ async function viewOwner(me, id) {
     <div class="owner-acts">
       <a class="btn sec" href="#pm-report~${o.id}">التقرير الدوري للمالك</a>
       <a class="btn sec" href="#pm-statement~${o.id}">كشف حساب</a>
-      <a class="btn ghost" href="#pm-props~${o.id}">العقارات المُدارة${props.length ? ` (${props.length})` : ""}</a>
+      <a class="btn ghost" href="#pm-props~${o.id}">عقارات المالك${props.length ? ` (${props.length})` : ""}</a>
       <a class="btn ghost" href="#pm-docs">سجل الكشوفات والتقارير</a>
     </div>
 
