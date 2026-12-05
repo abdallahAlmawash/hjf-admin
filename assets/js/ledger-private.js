@@ -7,6 +7,7 @@ import { sar } from "./tafqeet.js";
 import { CLASSES, DEF_CLASS, settings, feeIndex, feeFor } from "./accounting.js";
 import { deleteItemDialog } from "./trash.js";
 import { PURPOSES, PAY_PURPOSES } from "./doc-receipt.js";
+import { glTabs, claimFields, readClaim, partnerRoutes } from "./ledger-partners.js";
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const num = (x) => {
@@ -17,8 +18,8 @@ const num = (x) => {
   const n = Number(t);
   return isFinite(n) ? (neg ? -n : n) : 0;
 };
-const SRC = { voucher: "من سند", entry: "من قيد", manual: "يدوي", import: "مستورد" };
-const srcOf = (g) => (g.src_ref ? (g.src_ref.startsWith("ENT-") ? "entry" : "voucher") : g.batch ? "import" : "manual");
+const SRC = { voucher: "من سند", entry: "من قيد", partner: "تحويل لشريك", manual: "يدوي", import: "مستورد" };
+const srcOf = (g) => (g.src_ref ? (g.src_ref.startsWith("ENT-") ? "entry" : g.src_ref.startsWith("PCL-") ? "partner" : "voucher") : g.batch ? "import" : "manual");
 const XL = () => import("../vendor/excel.js");
 
 /* ------------------------------------------------------------------ */
@@ -27,7 +28,9 @@ async function viewGl(me) {
   if (!edit && !can(me, "ledger.view")) return (location.hash = "#home");
   setHead("دفتر المدير المالي", edit ? "الحسابات" : "الحسابات · اطلاع فقط",
     `${edit ? `<button class="btn" id="add">${icon("plus")}حركة جديدة</button> <button class="btn sec" id="imp">استيراد Excel</button> ` : ""}<button class="btn sec" id="imps">سجل الاستيراد</button> ${edit ? `<button class="btn sec" id="exp">${icon("dl")}تصدير Excel</button>` : ""}`);
-  const [list, set, fx] = await Promise.all([store.gl.list(), settings().catch(() => ({ classes: {} })), feeIndex().catch(() => ({ byRef: {}, byOwner: {} }))]);
+  const [list, set, fx, partners, claims] = await Promise.all([store.gl.list(), settings().catch(() => ({ classes: {} })), feeIndex().catch(() => ({ byRef: {}, byOwner: {} })),
+    store.partners.list().catch(() => []), store.partners.claims().catch(() => [])]);
+  const due = r2(claims.filter((c) => c.status === "open").reduce((a, c) => a + Number(c.amount || 0), 0));
   const clsOf = (g) => (g.category ? set.classes?.[g.category] || DEF_CLASS[g.category] : null);
   const rows = list.map((g) => {
     const debit = Number(g.debit || 0), credit = Number(g.credit || 0), cls = clsOf(g);
@@ -35,8 +38,9 @@ async function viewGl(me) {
     return { ...g, debit, credit, cls, fee, src: srcOf(g) };
   }).sort((a, b) => String(a.entry_date).localeCompare(String(b.entry_date)) || Number(a.seq || 0) - Number(b.seq || 0));
   const today = riyadhToday(), first = rows[0]?.entry_date || today;
-  view.innerHTML = `
+  view.innerHTML = `${glTabs("gl", due)}
     ${edit ? "" : '<div class="alert" style="margin-bottom:14px;font-size:15px">اطلاع فقط. الإضافة والتعديل والحذف للمدير المالي.</div>'}
+    ${due ? `<div class="alert" style="margin-bottom:14px;font-size:15px">على الشركة <b class="ltr">${sar(due)}</b> ر.س مستحقة للشركاء (مصروفات دفعوها من حساباتهم ولم تُحوَّل لهم بعد). <a href="#gl-partners">حسابات الشركاء</a></div>` : ""}
     <div class="stats" id="st"></div>
     <div class="tools">
       <label class="field sm"><span>من</span><input class="in ltr" type="date" id="from" value="${first.slice(0, 10)}" style="text-align:right"></label>
@@ -96,7 +100,7 @@ async function viewGl(me) {
     $$("[data-dn]", view).forEach((b) => b.addEventListener("click", () => move(b, 1)));
   };
   ["from", "to", "fs", "fc", "fv", "fo", "q"].forEach((id) => $("#" + id).addEventListener("input", draw));
-  $("#add")?.addEventListener("click", () => entryDialog(null, set));
+  $("#add")?.addEventListener("click", () => entryDialog(null, set, partners));
   $("#imp")?.addEventListener("click", () => importDialog(rows));
   $("#imps").addEventListener("click", () => importsDialog(list, edit));
   $("#exp")?.addEventListener("click", async (e) => {
@@ -108,11 +112,16 @@ async function viewGl(me) {
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 
 /* ---------- إضافة وتعديل ---------- */
-function entryDialog(r, set) {
+function entryDialog(r, set, partners = []) {
+  const act = partners.filter((p) => p.active);
   const cats = [...new Set([...PURPOSES, ...PAY_PURPOSES, ...Object.keys(DEF_CLASS), ...Object.keys(set.classes || {})])];
   modal(`<header><h3>${r ? "تعديل حركة" : "حركة جديدة"}</h3></header>
     <form class="db" id="gf" novalidate>
-      ${r?.src_ref ? `<div class="alert" style="font-size:14.5px">هذا القيد أُنشئ تلقائياً من ${esc(r.src_ref.startsWith("ENT-") ? "قيد في الدفتر" : "السند " + r.src_ref)}. تعديلك هنا يخص دفترك فقط ولا يغيّر السند.</div>` : ""}
+      ${r?.src_ref ? `<div class="alert" style="font-size:14.5px">هذا القيد أُنشئ تلقائياً من ${esc(r.src_ref.startsWith("ENT-") ? "قيد في الدفتر" : r.src_ref.startsWith("PCL-") ? "تحويل مستحق للشريك " + (r.extra?.partner_name || "") : "السند " + r.src_ref)}. تعديلك هنا يخص دفترك فقط${r.src_ref.startsWith("PCL-") ? "، وللتراجع عن التحويل استخدم «حسابات الشركاء»" : " ولا يغيّر السند"}.</div>` : ""}
+      ${r ? "" : `<div class="field"><span>دُفع من</span><div class="seg" id="gsrc" role="radiogroup"><label><input type="radio" name="paid_from" value="co" checked><span>حساب الشركة</span></label><label><input type="radio" name="paid_from" value="pt"><span>حساب شريك (من حسابه الخاص)</span></label></div></div>
+      <fieldset class="fs" id="gpart" hidden disabled>${act.length ? `<div class="alert" style="font-size:14.5px">يُسجَّل مصروفاً على الشركة بنوعه، ومستحقاً للشريك، ولا ينقص رصيد الشركة. لما تحوّل له المبلغ اضغط «تم التحويل» من «حسابات الشركاء».</div>${claimFields(partners)}`
+        : '<div class="alert warn" style="font-size:15px">أضف أسماء الشركاء أولاً من <a href="#gl-partners">حسابات الشركاء</a> ثم زر «الشركاء».</div>'}</fieldset>`}
+      <fieldset class="fs" id="gco">
       <div class="row c2"><label class="field"><span>التاريخ <em>Date</em></span><input class="in ltr" type="date" name="entry_date" value="${esc(r?.entry_date || riyadhToday())}" style="text-align:right"></label>
       <label class="field"><span>مرجع الدفع <em>Payment Reference (اختياري)</em></span><input class="in ltr" name="ref" maxlength="60" value="${esc(blank(r?.ref) ? "" : r.ref)}" style="text-align:right" placeholder="رقم الحوالة أو السند"></label></div>
       <label class="field"><span>البيان <em>Expenses</em></span><input class="in" name="description" maxlength="500" value="${esc(r?.description || "")}" placeholder="مثال: حوالة لنايف رسوم التراخيص، أو سعي تأجير مستودع"></label>
@@ -126,11 +135,25 @@ function entryDialog(r, set) {
       <label class="field"><span>السبب</span><input class="in" name="reason" maxlength="500" value="${esc(r?.reason || "")}"></label>
       </details>
       ${r?.voided ? `<label class="chk"><input type="checkbox" name="unvoid"> إرجاع القيد ضمن الرصيد (إلغاء علامة "ملغى")</label>` : ""}
+      </fieldset>
       <div class="alert err" id="ge" hidden></div>
     </form>
     <footer><button class="btn" id="ggo" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
+    let pt = false;
+    $$("#gsrc input", d).forEach((b) => b.addEventListener("change", () => {
+      pt = b.checked && b.value === "pt";
+      $("#gpart", d).hidden = $("#gpart", d).disabled = !pt; $("#gco", d).hidden = $("#gco", d).disabled = pt; $("#ggo", d).disabled = pt && !act.length;
+    }));
     $("#ggo", d).addEventListener("click", async (e) => {
       const B = e.currentTarget, v = Object.fromEntries(new FormData($("#gf", d))), ge = $("#ge", d);
+      if (pt) {
+        const { err, file, row } = readClaim($("#gf", d));
+        if (err) { ge.textContent = err; ge.hidden = false; return; }
+        busy(B, true);
+        try { await store.partners.addClaim(row, file); dlg.close(); toast("سُجّل المبلغ مستحقاً للشريك"); location.hash = "#gl-partners"; }
+        catch (x) { ge.textContent = errText(x); ge.hidden = false; busy(B, false); }
+        return;
+      }
       const debit = r2(Math.abs(num(v.debit))), credit = r2(Math.abs(num(v.credit)));
       const p = !v.entry_date ? "اختر التاريخ" : !(debit || credit) ? "اكتب المبلغ في المقبوضات أو المدفوعات" : debit && credit ? "الحركة الواحدة إما مقبوضات أو مدفوعات، مو الاثنين" : !(v.name.trim() || v.description.trim()) ? "اكتب البيان" : null;
       if (p) { ge.textContent = p; ge.hidden = false; return; }
@@ -390,4 +413,4 @@ async function exportXlsx(rows, from, to, withVoid) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-export const glRoutes = { gl: viewGl };
+export const glRoutes = { gl: viewGl, ...partnerRoutes };

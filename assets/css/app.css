@@ -596,3 +596,15 @@ select.in:disabled{opacity:.7;cursor:default}
 .mp-sel{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 0}
 .mp-sel span{display:inline-flex;align-items:center;gap:6px;background:var(--green);color:#fff;border-radius:999px;padding:4px 6px 4px 12px;font-size:14px;font-weight:600}
 .mp-sel button{border:0;background:rgba(255,255,255,.18);color:#fff;width:22px;height:22px;border-radius:50%;cursor:pointer;line-height:1;font-size:14px;display:grid;place-items:center}
+
+/* حسابات الشركاء */
+dialog fieldset.fs{border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:14px}
+dialog fieldset.fs[hidden]{display:none}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+.pcard{margin:0}
+.pcard header h2{font-size:18px}
+.pc-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 20px 6px}
+.pc-nums span{display:block;color:var(--muted);font-size:13.5px;margin-bottom:3px}
+.pc-nums b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.pc-nums .due b{color:var(--burgundy)}
+.pc-acts{display:flex;flex-wrap:wrap;gap:8px;padding:10px 20px 16px}

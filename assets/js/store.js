@@ -14,6 +14,7 @@ export function normalizePhone(raw) {
   if (p.startsWith("5") && p.length === 9) p = "966" + p;
   return /^9665\d{8}$/.test(p) ? p : null;
 }
+const extOf = (f) => { const e = String(f?.name || "").split(".").pop().toLowerCase(); return ["pdf", "jpg", "jpeg", "png", "webp", "heic"].includes(e) ? e : f?.type === "application/pdf" ? "pdf" : "jpg"; };
 export const localPhone = (p) => (p ? "0" + String(p).slice(3) : "");
 
 export function passwordProblem(pw) {
@@ -481,6 +482,50 @@ function demoStore() {
       },
       async remove(ids, code, reason) { for (const id of [].concat(ids)) await demoDelete("gl_entries", id, code, reason); },
     },
+    /* حسابات الشركاء: مصروفات دفعها شريك من حسابه، وتحويلها له من الدفتر */
+    partners: {
+      async list() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_partners || [])]; },
+      async add(name, staff_id) {
+        const u = need("ledger.private"); const db = load(); db.gl_partners ||= [];
+        const r = { id: crypto.randomUUID(), name: String(name).trim(), staff_id: staff_id || null, active: true, sort: db.gl_partners.length, created_by: u.id, created_at: new Date().toISOString() };
+        db.gl_partners.push(r); save(db); return r;
+      },
+      async update(id, patch) { need("ledger.private"); const db = load(); const r = (db.gl_partners || []).find((x) => x.id === id); Object.assign(r, patch); save(db); return r; },
+      async claims() { if (!can(me(), "ledger.view")) need("ledger.private"); return [...(load().gl_partner_claims || [])]; },
+      async addClaim(row, file) {
+        const u = need("ledger.private"); const db = load(); db.gl_partner_claims ||= [];
+        const r = { id: crypto.randomUUID(), status: "open", created_by: u.id, created_at: new Date().toISOString(), ...row };
+        if (file) { (window.__pcFiles ||= {})[r.id] = URL.createObjectURL(file); r.file_path = `partner/${r.id}.${extOf(file)}`; r.file_name = file.name; }
+        db.gl_partner_claims.push(r); audit(db, "partner.add", "حسابات الشركاء", { amount: r.amount }); save(db); return r;
+      },
+      async updateClaim(id, patch, file) {
+        const u = need("ledger.private"); const db = load(); const r = (db.gl_partner_claims || []).find((x) => x.id === id);
+        if (!r || r.status !== "open") throw new AppError("bad", "هذا المستحق مُسوّى أو ملغى ولا يُعدّل. تراجع عن التسوية أولاً");
+        if (file) { (window.__pcFiles ||= {})[r.id] = URL.createObjectURL(file); patch = { ...patch, file_path: `partner/${r.id}.${extOf(file)}`, file_name: file.name }; }
+        Object.assign(r, patch, { updated_by: u.id, updated_at: new Date().toISOString() }); save(db); return r;
+      },
+      async fileUrl(c) { return window.__pcFiles?.[c.id] || null; },
+      async settle(ids, date, ref) {
+        const u = need("ledger.private"); const db = load(); db.gl ||= []; let n = 0;
+        const P = Object.fromEntries((db.gl_partners || []).map((p) => [p.id, p.name]));
+        (db.gl_partner_claims || []).filter((c) => ids.includes(c.id) && c.status === "open").sort((a, b) => a.paid_on.localeCompare(b.paid_on)).forEach((c) => {
+          const g = { id: crypto.randomUUID(), seq: db.gl.length + 1, created_by: u.id, created_at: new Date().toISOString(), entry_date: date, name: P[c.partner_id],
+            description: ["تحويل مستحق للشريك " + P[c.partner_id], c.description].filter(Boolean).join(" · "), note: ["دفعه الشريك من حسابه بتاريخ " + c.paid_on, c.ref].filter(Boolean).join(" · "),
+            ref: ref || null, debit: 0, credit: Number(c.amount), category: c.category, src_ref: `PCL-${c.id}-${Date.now()}`, voided: false,
+            extra: { partner_id: c.partner_id, partner_name: P[c.partner_id], claim_id: c.id, partner_paid_on: c.paid_on } };
+          db.gl.push(g); Object.assign(c, { status: "settled", settled_on: date, settle_ref: ref || null, settle_gl_id: g.id, settled_by: u.id }); n++;
+        });
+        if (!n) throw new AppError("bad", "لا توجد مبالغ مستحقة مفتوحة للتحويل");
+        audit(db, "partner.settle", "حسابات الشركاء", { count: n }); save(db); return n;
+      },
+      async unsettle(id, reason) {
+        need("ledger.private"); if ((reason || "").trim().length < 3) throw new AppError("bad", "اكتب سبب التراجع");
+        const db = load(); const c = (db.gl_partner_claims || []).find((x) => x.id === id);
+        if (!c || c.status !== "settled") throw new AppError("bad", "هذا المستحق غير مُسوّى");
+        const g = (db.gl || []).find((x) => x.id === c.settle_gl_id); if (g) Object.assign(g, { voided: true, void_reason: "تراجع عن تحويل مستحق الشريك: " + reason.trim() });
+        Object.assign(c, { status: "open", settled_on: null, settle_ref: null, settle_gl_id: null, settled_by: null }); save(db);
+      },
+    },
     /* التوقيع الإلكتروني (تجريبي: داخل هذا المتصفح فقط) */
     async esignCreate(row, r) {
       const u = need("contracts.create"); const db = load(); db.esign ||= [];
@@ -718,6 +763,38 @@ function supaStore() {
       async remove(ids, code, reason) {
         for (const id of [].concat(ids)) check(await sb.rpc("delete_item", { p_table: "gl_entries", p_id: id, p_code: code || "", p_reason: reason || "" }));
       },
+    },
+    partners: {
+      async list() { return check(await sb.from("gl_partners").select("*").order("sort").order("created_at")); },
+      async add(name, staff_id) { return check(await sb.from("gl_partners").insert({ name: String(name).trim(), staff_id: staff_id || null }).select().single()); },
+      async update(id, patch) { return check(await sb.from("gl_partners").update(patch).eq("id", id).select().single()); },
+      async claims() { return all(() => sb.from("gl_partner_claims").select("*").order("paid_on").order("created_at")); },
+      async addClaim(row, file) {
+        const r = check(await sb.from("gl_partner_claims").insert(row).select().single());
+        if (!file) return r;
+        const path = `partner/${r.id}.${extOf(file)}`;
+        try {
+          check(await sb.storage.from("documents").upload(path, file, { contentType: file.type || "application/octet-stream", upsert: false }));
+          return check(await sb.from("gl_partner_claims").update({ file_path: path, file_name: String(file.name).slice(0, 200) }).eq("id", r.id).select().single());
+        } catch (x) { throw new AppError("bad", "سُجّل المبلغ، لكن تعذّر رفع الإيصال: " + x.message); }
+      },
+      async updateClaim(id, patch, file) {
+        if (file) {
+          const path = `partner/${id}.${extOf(file)}`;
+          const up = await sb.storage.from("documents").upload(path, file, { contentType: file.type || "application/octet-stream", upsert: false });
+          if (up.error) throw new AppError("bad", /exists|duplicate/i.test(up.error.message) ? "للمبلغ إيصال مرفق مسبقاً بنفس الصيغة" : up.error.message);
+          patch = { ...patch, file_path: path, file_name: String(file.name).slice(0, 200) };
+        }
+        return check(await sb.from("gl_partner_claims").update(patch).eq("id", id).select().single());
+      },
+      async fileUrl(c) {
+        if (!c.file_path) return null;
+        const { data, error } = await sb.storage.from("documents").createSignedUrl(c.file_path, 120);
+        if (error) throw new AppError("bad", error.message);
+        return data.signedUrl;
+      },
+      async settle(ids, date, ref) { return check(await sb.rpc("settle_partner_claims", { p_ids: ids, p_date: date, p_ref: ref || "" })); },
+      async unsettle(id, reason) { return check(await sb.rpc("unsettle_partner_claim", { p_id: id, p_reason: reason || "" })); },
     },
     /* التوقيع الإلكتروني: الرمز يُنشأ هنا ولا يُحفظ إلا مُجزّأً (hash) */
     async esignCreate(row, r) {

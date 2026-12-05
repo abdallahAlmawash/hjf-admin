@@ -67,7 +67,7 @@ function drawNav(path) {
   $("#nav").innerHTML = NAV.filter((n) => !n.perm || n.perm.some((p) => can(me, p))).map((n) =>
     n.grp ? `<div class="grp">${n.grp}</div>` :
     n.soon ? `<a class="off" aria-disabled="true">${icon(n.ic)}${n.label}<span class="soon">قريباً</span></a>` :
-    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path === "staff-file" && n.href === "#staff-files") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
+    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path === "gl-partners" && n.href === "#gl") || (path === "staff-file" && n.href === "#staff-files") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
 }
 
 const routes = {

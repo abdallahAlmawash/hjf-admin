@@ -19,7 +19,7 @@ const r2 = (x) => Math.round(x * 100) / 100;
 /* أنواع المبالغ: تحدد ما يدخل في الربح والزكاة والضريبة */
 export const CLASSES = { rev: "إيراد للشركة", exp: "مصروف تشغيلي", trust: "أمانة للملاك أو العملاء", equity: "رأس مال أو مسحوبات شريك", zakat: "زكاة أو ضريبة مدفوعة", sadaqa: "صدقة" };
 const IN_CATS = ["إيراد آخر", "إيداع رأس مال من الشريك", "قرض أو تمويل", "استرداد مبلغ"];
-const OUT_CATS = ["إيجار مكتب", "رواتب ومكافآت", "اشتراكات وأنظمة", "تسويق وإعلانات", "رسوم حكومية وتراخيص", "صيانة ومستلزمات", "نقل ومواصلات", "أتعاب مهنية", "صدقة", "زكاة", "ضريبة القيمة المضافة", "مسحوبات شريك", "سداد قرض", "أخرى"];
+export const OUT_CATS = ["إيجار مكتب", "رواتب ومكافآت", "اشتراكات وأنظمة", "تسويق وإعلانات", "رسوم حكومية وتراخيص", "صيانة ومستلزمات", "نقل ومواصلات", "أتعاب مهنية", "صدقة", "زكاة", "ضريبة القيمة المضافة", "مسحوبات شريك", "سداد قرض", "أخرى"];
 export const DEF_CLASS = {
   "دفعة إيجار": "trust", "مبلغ تأمين": "trust", "عربون حجز": "trust", "دفعة من قيمة مبيع": "trust", "عمولة سعي": "rev", "أتعاب إدارة أملاك": "rev",
   "تحويل صافي إيجار لمالك": "trust", "إعادة مبلغ تأمين": "trust", "صيانة": "exp", "مصروف تشغيلي": "exp", "عمولة موظف": "exp", "عمولة وسيط متعاون": "exp", "رواتب": "exp",
@@ -63,9 +63,9 @@ export const feeFor = (fx, ref, cat, amount, ownerRef) => {
 };
 
 export async function ledger() {
-  const [rc, py, man, notes, set, fx] = await Promise.all([
+  const [rc, py, man, notes, set, fx, pcl] = await Promise.all([
     store.listDocuments({ type: "receipt" }).catch(() => []), store.listDocuments({ type: "payment" }).catch(() => []),
-    store.pm.list(E).catch(() => []), store.pm.list(N).catch(() => []), settings(), feeIndex()]);
+    store.pm.list(E).catch(() => []), store.pm.list(N).catch(() => []), settings(), feeIndex(), store.partners?.claims().catch(() => []) ?? []]);
   const NT = Object.fromEntries(notes.map((n) => [n.ref_no, n]));
   const cls = (cat) => set.classes[cat] || DEF_CLASS[cat] || "exp";
   const v = (d, dir) => ({
@@ -80,6 +80,9 @@ export async function ledger() {
       desc: m.description || "", party: m.party || "", account: m.account || "", notes: m.notes || "", vat: !!m.has_vat, void: !!m.void_reason, voidReason: m.void_reason })),
   ].map((r) => ({ ...r, cls: cls(r.cat) }));
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
+  // مصروفات دفعها شريك من حسابه: مصروف على الشركة بتاريخ دفعه (بدون حركة نقدية)، ودين للشريك حتى تحويله.
+  // تحويلها لاحقاً يكون في دفتر المدير المالي فقط فلا يتكرر المصروف هنا.
+  rows.pc = (pcl || []).filter((c) => c.status !== "void").map((c) => ({ date: c.paid_on, amount: Number(c.amount || 0), cat: c.category, cls: cls(c.category), status: c.status, settled_on: c.settled_on }));
   return { rows, set, fx };
 }
 
@@ -101,6 +104,12 @@ export function summarize(rows, from = "0000", to = "9999") {
     zakatPaid: sum(inP, (r) => r.dir === "out" && r.cls === "zakat"), sadaqaPaid: sum(inP, (r) => r.dir === "out" && r.cls === "sadaqa"),
     vatIn: sum(inP, (r) => r.dir === "out" && r.vat),
   };
+  // ما دفعه الشركاء من حساباتهم في الفترة: يُضاف لنوعه (مصروف أو زكاة أو صدقة) بدون أن يمس النقد
+  const pc = (rows.pc || []).filter((c) => c.date >= from && c.date <= to), pcs = (k) => r2(pc.filter((c) => c.cls === k).reduce((a, c) => a + c.amount, 0));
+  o.partnerExp = r2(pc.reduce((a, c) => a + c.amount, 0));
+  o.exp = r2(o.exp + pcs("exp")); o.zakatPaid = r2(o.zakatPaid + pcs("zakat")); o.sadaqaPaid = r2(o.sadaqaPaid + pcs("sadaqa"));
+  // جاري الشريك الدائن في نهاية الفترة: ما دفعوه ولم يُحوَّل لهم حتى ذلك التاريخ
+  o.partnerDue = r2((rows.pc || []).filter((c) => c.date <= to && (c.status === "open" || (c.settled_on && c.settled_on > to))).reduce((a, c) => a + c.amount, 0));
   o.net = r2(o.rev - o.exp);
   o.closing = r2(o.opening + o.totalIn - o.totalOut);
   // رصيد الأمانات المتراكم (مستحق للملاك) حتى نهاية الفترة
@@ -138,7 +147,7 @@ async function viewLedger(me) {
     $("#st").innerHTML = `
       <div class="stat"><span>الرصيد في نهاية الفترة</span><b class="${s.closing < 0 ? "neg" : ""}">${sar(s.closing)}<small>ر.س</small></b></div>
       <div class="stat"><span>إيراد الشركة</span><b>${sar(s.rev)}<small>ر.س</small></b></div>
-      <div class="stat"><span>المصروفات</span><b>${sar(s.exp)}<small>ر.س</small></b></div>
+      <div class="stat"><span>المصروفات${s.partnerExp ? ` <small>(منها ${sar(s.partnerExp)} دفعها الشركاء)</small>` : ""}</span><b>${sar(s.exp)}<small>ر.س</small></b></div>
       <div class="stat"><span>صافي الربح</span><b class="${s.net < 0 ? "neg" : ""}">${sar(s.net)}<small>ر.س</small></b></div>`;
     let bal = s.opening;
     const inP = rows.filter((r) => r.date >= from && r.date <= to).map((r) => { if (!r.void) bal = r2(bal + (r.dir === "in" ? r.amount : -r.amount)); return { ...r, bal }; });
@@ -256,7 +265,9 @@ export function estimate(s, set, z = {}) {
   // ضريبة الدخل ٢٠٪ على حصة الشريك غير السعودي/غير الخليجي من صافي الربح، والزكاة على الحصة السعودية
   const fp = Math.min(100, Math.max(0, num(set.foreign_pct))) / 100;
   const incomeTax = r2(Math.max(0, s.net) * fp * 0.2);
-  const adds = ["capital", "retained", "reserves", "provisions", "long_loans", "owner_current"].reduce((a, k) => a + num(z[k]), 0) + Math.max(0, s.net);
+  // جاري الشريك الدائن: إذا تُركت الخانة فارغة يُؤخذ تلقائياً من حسابات الشركاء (الباقي لهم في نهاية الفترة)
+  const ownerCur = String(z.owner_current ?? "").trim() === "" ? s.partnerDue || 0 : num(z.owner_current);
+  const adds = ["capital", "retained", "reserves", "provisions", "long_loans"].reduce((a, k) => a + num(z[k]), 0) + ownerCur + Math.max(0, s.net);
   const deds = ["fixed_assets", "investments", "losses"].reduce((a, k) => a + num(z[k]), 0);
   const zBase = Math.max(adds - deds, Math.max(0, s.net));
   const rate = z.calendar === "هجرية" ? 0.025 : 0.025777;
@@ -280,7 +291,7 @@ const HELP = {
   reserves: "الاحتياطيات: مبالغ محجوزة من الأرباح داخل الشركة (احتياطي نظامي أو اتفاقي). أغلب الشركات الصغيرة ليس لديها احتياطيات، فاتركها فارغة.",
   provisions: "المخصصات: مبالغ محجوزة لالتزام متوقع، أشهرها مكافأة نهاية الخدمة للموظفين. يُكتب رصيدها بعد خصم ما صُرف منه. إذا لم تحسبوها فاتركها فارغة.",
   long_loans: "قروض وتمويل طويل الأجل: تمويل من بنك أو قرض من شريك مدته أكثر من سنة، واستُخدم في شراء أصل ثابت. القروض القصيرة (أقل من سنة) لا تُكتب.",
-  owner_current: "جاري الشريك الدائن: مبالغ دفعها الشريك للشركة أو عنها ولم يستردها، وبقيت فيها طول السنة. مسحوبات الشريك (ما أخذه من الشركة) لا تُكتب هنا.",
+  owner_current: "جاري الشريك الدائن: مبالغ دفعها الشريك للشركة أو عنها ولم يستردها، وبقيت فيها طول السنة. مسحوبات الشريك (ما أخذه من الشركة) لا تُكتب هنا.\nإذا تركتها فارغة تُحسب تلقائياً من «حسابات الشركاء» في دفتر المدير المالي: ما دفعه الشركاء من حساباتهم ولم يُحوَّل لهم حتى نهاية الفترة. اكتب رقماً فقط إذا عندكم مبالغ أخرى غير المسجلة هناك.",
   fixed_assets: "صافي الأصول الثابتة: ما تملكه الشركة للاستخدام لا للبيع، بعد خصم الإهلاك: أثاث، أجهزة، سيارات، مقر مملوك، أو عقار تملكه الشركة وتؤجّره. يُخصم من الوعاء لأنه ليس مالاً نامياً.\nلا تكتب هنا: الذهب والفضة، ولا أرضاً أو عقاراً اشتريتموه بنية البيع، فهذه عليها زكاة.",
   investments: "استثمارات في منشآت: حصة الشركة في شركة أخرى داخل المملكة تدفع زكاتها بنفسها، فتُخصم حتى لا تُزكّى مرتين. الأسهم المشتراة للمضاربة والبيع لا تُخصم.",
   losses: "الخسائر المرحّلة: خسائر سنوات سابقة لم تُغطَّ بعد. تُخصم من الوعاء.",
@@ -373,6 +384,7 @@ async function viewTax(me) {
     z = { ...z, ...Object.fromEntries(new FormData($("#zf"))), ...Object.fromEntries(new FormData($("#zs"))) };
     delete z.foreign_pct;
     const x = estimate(s, set, z);
+    const oc = $("#zf [name=owner_current]"); if (oc) oc.placeholder = `تلقائي من حسابات الشركاء: ${sar(s.partnerDue || 0)}`;
     $("#st").innerHTML = `
       <div class="stat"><span>إيراد الشركة</span><b>${sar(s.rev)}<small>ر.س</small></b></div>
       <div class="stat"><span>منه أتعاب إدارة</span><b>${sar(s.fees)}<small>ر.س</small></b></div>
@@ -441,6 +453,7 @@ function statementDoc(rows, set, from, to, today) {
     { t: "h", x: "أولاً: الملخص" },
     { t: "tbl", r: [["البند", "المبلغ (ر.س)"], ["الرصيد الافتتاحي", sar(s.opening)], ["إجمالي الوارد", sar(s.totalIn)], ["إجمالي الصادر", sar(s.totalOut)], ["**الرصيد الختامي**", `**${sar(s.closing)}**`]] },
     { t: "tbl", r: [["التصنيف", "المبلغ (ر.س)"], ["إيراد الشركة", sar(s.rev)], ["المصروفات التشغيلية", sar(s.exp)], ["**صافي الربح**", `**${sar(s.net)}**`],
+      ...(s.partnerExp ? [["منها مصروفات دفعها الشركاء من حساباتهم", sar(s.partnerExp)], ["الباقي للشركاء على الشركة (جاري الشريك الدائن)", sar(s.partnerDue)]] : []),
       ["منه أتعاب إدارة مقتطعة من إيجارات الملاك", sar(s.fees)], ["أمانات مقبوضة للملاك والعملاء (بعد الأتعاب)", sar(s.trustIn)], ["أمانات محوّلة", sar(s.trustOut)], ["رصيد الأمانات المستحق للملاك", sar(s.trustBalance)],
       ["رأس مال وتمويل وارد", sar(s.equityIn)], ["مسحوبات وسداد", sar(s.equityOut)], [`الصدقة المستحقة (${num(set.sadaqa_pct)}٪) / المدفوعة`, `${sar(x.sadaqaDue)} / ${sar(s.sadaqaPaid)}`],
       ["زكاة وضرائب مدفوعة", sar(s.zakatPaid)]] },
