@@ -88,7 +88,7 @@ async function viewGl(me) {
       </tbody><tfoot><tr><td colspan="2">المجموع</td><td class="amt ltr">${sar(tD)}</td><td class="amt ltr">${sar(tC)}</td><td></td><td class="amt ltr${bal < 0 ? " neg" : ""}">${sar(bal)}</td>${edit ? "<td></td>" : ""}</tr></tfoot></table></div>`;
     if (!edit) return;
     const rowOf = (b) => rows.find((x) => x.id === b.closest("tr").dataset.id);
-    $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => entryDialog(rowOf(b), set)));
+    $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => entryDialog(rowOf(b), set, [], rows)));
     $$("[data-del]", view).forEach((b) => b.addEventListener("click", () => { const r = rowOf(b); deleteItemDialog("gl_entries", r.id, `الحركة ${r.description || r.name || ""} (${sar(r.debit || r.credit)} ر.س)`, reload); }));
     // الترتيب داخل نفس اليوم: تبديل الرقم التسلسلي مع القيد المجاور
     const move = async (b, dir) => {
@@ -113,7 +113,7 @@ async function viewGl(me) {
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 
 /* ---------- إضافة وتعديل ---------- */
-function entryDialog(r, set, partners = []) {
+function entryDialog(r, set, partners = [], rows = []) {
   const act = partners.filter((p) => p.active);
   const cats = [...new Set([...PURPOSES, ...PAY_PURPOSES, ...Object.keys(DEF_CLASS), ...Object.keys(set.classes || {})])];
   modal(`<header><h3>${r ? "تعديل حركة" : "حركة جديدة"}</h3></header>
@@ -128,7 +128,7 @@ function entryDialog(r, set, partners = []) {
       <label class="field"><span>البيان <em>Expenses</em></span><input class="in" name="description" data-sg="gl.desc" autocomplete="off" maxlength="500" value="${esc(r?.description || "")}" placeholder="مثال: حوالة لنايف رسوم التراخيص، أو سعي تأجير مستودع"></label>
       <div class="row c2"><label class="field"><span>المقبوضات <em>Total Collection</em></span><input class="in ltr" name="debit" inputmode="decimal" value="${r?.debit || ""}" style="text-align:right" placeholder="المبلغ الداخل"></label>
       <label class="field"><span>المدفوعات <em>Total Payment</em></span><input class="in ltr" name="credit" inputmode="decimal" value="${r?.credit || ""}" style="text-align:right" placeholder="المبلغ الخارج"></label></div>
-      <label class="chk" id="gfee"${r ? " hidden" : ""}><input type="checkbox" name="fee"> أضف سطر «عمولة تحويل» بعدها <input class="in ltr sm" name="fee_amt" inputmode="decimal" value="0.58" style="width:80px;text-align:right;display:inline-block"> ر.س</label>
+      <label class="chk" id="gfee"${r && (r.description === "عمولة تحويل" || r.debit) ? " hidden" : ""}><input type="checkbox" name="fee"> أضف سطر «عمولة تحويل» بعدها <input class="in ltr sm" name="fee_amt" inputmode="decimal" value="0.58" style="width:80px;text-align:right;display:inline-block"> ر.س</label>
       <details${r && (r.name || r.category || r.note || r.reason) ? " open" : ""}><summary class="muted" style="cursor:pointer;font-size:15px">تفاصيل إضافية (الاسم، النوع، ملاحظة)</summary>
       <label class="field"><span>الاسم</span><input class="in" name="name" data-sg="gl.name" autocomplete="off" maxlength="200" value="${esc(r?.name || "")}" placeholder="مثال: فهد الدوسري، أو بنك الراجحي"></label>
       <label class="field"><span>النوع <em>(يحدد هل هو إيراد أو مصروف أو أمانة)</em></span><select class="in" name="category"><option value="">بدون</option>${cats.map((c) => `<option${r?.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
@@ -162,9 +162,21 @@ function entryDialog(r, set, partners = []) {
       const row = { entry_date: v.entry_date, ref: v.ref.trim() || null, name: v.name.trim() || null, description: v.description.trim() || null, debit, credit,
         category: v.category || null, note: v.note.trim() || null, reason: v.reason.trim() || null, ...(v.unvoid ? { voided: false, void_reason: null } : {}) };
       busy(B, true);
-      const fee = !r && v.fee ? r2(Math.abs(num(v.fee_amt))) : 0;
+      const fee = v.fee ? r2(Math.abs(num(v.fee_amt))) : 0;
       try {
-        if (r) await store.gl.update(r.id, row);
+        if (r) {
+          await store.gl.update(r.id, row);
+          if (fee) {
+            // سطر العمولة المنسي: يُضاف ثم يُنقل ليكون مباشرة بعد الحركة نفسها في نفس اليوم
+            const f = await store.gl.insert({ entry_date: v.entry_date, description: "عمولة تحويل", debit: 0, credit: fee, ref: row.ref });
+            const after = rows.filter((x) => x.id !== r.id && x.entry_date === v.entry_date && Number(x.seq) > Number(r.seq)).sort((a, b) => Number(a.seq) - Number(b.seq));
+            if (v.entry_date === r.entry_date && after.length && f?.seq != null) {
+              const seqs = [...after.map((x) => x.seq), f.seq];
+              await store.gl.update(f.id, { seq: seqs[0] });
+              for (let i = 0; i < after.length; i++) await store.gl.update(after[i].id, { seq: seqs[i + 1] });
+            }
+          }
+        }
         else { await store.gl.insert(row); if (fee) await store.gl.insert({ entry_date: v.entry_date, description: "عمولة تحويل", debit: 0, credit: fee, ref: row.ref }); }
         dlg.close(); toast("تم الحفظ"); reload();
       }
