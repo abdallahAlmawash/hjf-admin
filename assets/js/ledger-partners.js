@@ -182,32 +182,72 @@ function claimDialog(partners, c) {
 }
 
 /* ---------- تم التحويل: بضغطة يُسجَّل في الدفتر وينقص رصيد الشركة ---------- */
+// التحويل يغطي المبالغ من الأقدم للأحدث، وآخر مبلغ ممكن يتغطى جزء منه
+export function allocate(open, amount) {
+  let rem = r2(amount); const out = [];
+  for (const c of open) { if (rem <= 0) break; const part = r2(Math.min(rem, Number(c.amount))); out.push({ c, part, partial: part < Number(c.amount) }); rem = r2(rem - part); }
+  return out;
+}
+// اقتراحات عمولة التحويل: الشائعة + ما استُخدم قبل في الدفتر (الأكثر تكراراً)
+export const FEE_DEFAULTS = [0.58, 1.15];
+export async function feeChoices() {
+  const gl = await store.gl.list().catch(() => []), n = {};
+  gl.filter((g) => !g.voided && String(g.description || "").trim() === "عمولة تحويل" && Number(g.credit) > 0).forEach((g) => { const k = r2(Number(g.credit)); n[k] = (n[k] || 0) + 1; });
+  const used = Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k]) => Number(k));
+  return [...new Set([...FEE_DEFAULTS, ...used])].slice(0, 6);
+}
+
 function settleDialog(p, claims) {
-  const open = claims.filter((c) => c.partner_id === p.id && c.status === "open").sort((a, b) => a.paid_on.localeCompare(b.paid_on));
+  const open = claims.filter((c) => c.partner_id === p.id && c.status === "open").sort((a, b) => a.paid_on.localeCompare(b.paid_on) || String(a.created_at).localeCompare(String(b.created_at)));
   modal(`<header><h3>تحويل المستحق للشريك ${esc(p.name)}</h3></header>
     <form class="db" id="sf" novalidate>
-      <p class="muted" style="margin:0;font-size:15px">اختر المبالغ اللي حوّلتها له. كل مبلغ ينزل في الحركات «مدفوعات» بنفس نوعه وينقص رصيد الشركة.</p>
-      <div class="scroll" style="max-height:300px"><table class="t"><thead><tr><th><input type="checkbox" id="sall" checked aria-label="الكل"></th><th>تاريخ الدفع</th><th>البيان</th><th class="amt">المبلغ</th></tr></thead><tbody>
+      <div class="field"><span>كم حوّلت له؟</span><div class="chips" id="smode">
+        <label class="chip"><input type="radio" name="mode" value="full" checked>المبلغ كامل</label>
+        <label class="chip"><input type="radio" name="mode" value="half">٥٠٪</label>
+        <label class="chip"><input type="radio" name="mode" value="part">جزء من المبلغ</label></div></div>
+      <label class="field" id="samtw" hidden><span>المبلغ المحوَّل (ر.س)</span><input class="in ltr" name="amt" inputmode="decimal" autocomplete="off" style="text-align:right" placeholder="مثال: 5000"></label>
+      <details${open.length > 1 ? "" : " hidden"}><summary class="muted" style="cursor:pointer;font-size:14.5px">المبالغ المشمولة (${open.length})، والتحويل يغطيها من الأقدم</summary>
+      <div class="scroll" style="max-height:260px"><table class="t"><thead><tr><th><input type="checkbox" id="sall" checked aria-label="الكل"></th><th>تاريخ الدفع</th><th>البيان</th><th class="amt">المبلغ</th></tr></thead><tbody>
       ${open.map((c) => `<tr><td><input type="checkbox" name="ids" value="${c.id}" checked></td><td class="num">${fmtDate(c.paid_on)}</td><td>${esc(c.category)}${c.description ? `<br><small class="muted">${esc(c.description)}</small>` : ""}</td><td class="amt ltr">${sar(c.amount)}</td></tr>`).join("")}
-      </tbody></table></div>
+      </tbody></table></div></details>
       <div class="row c2"><label class="field"><span>تاريخ التحويل</span><input class="in ltr" type="date" name="date" value="${riyadhToday()}" style="text-align:right"></label>
       <label class="field"><span>مرجع الحوالة <em>(اختياري)</em></span><input class="in ltr" name="ref" maxlength="60" style="text-align:right" placeholder="رقم الحوالة البنكية"></label></div>
+      <label class="chk"><input type="checkbox" name="fee"> أضف سطر «عمولة تحويل» بعدها</label>
+      <div class="field" id="sfeew" hidden><div class="chips" id="sfees"></div>
+        <input class="in ltr" name="fee_amt" inputmode="decimal" autocomplete="off" style="text-align:right;margin-top:8px" placeholder="أو اكتب مبلغ العمولة"></div>
       <div class="alert ok" id="stot" style="font-size:15px"></div>
       <div class="alert err" id="se" hidden></div>
     </form>
     <footer><button class="btn" id="sgo" type="button">تم التحويل</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
-    const f = $("#sf", d), boxes = $$("[name=ids]", d);
-    const sum = () => { const ids = boxes.filter((b) => b.checked).map((b) => b.value); const t = r2(open.filter((c) => ids.includes(c.id)).reduce((a, c) => a + Number(c.amount), 0));
-      $("#stot", d).innerHTML = `المحوَّل الآن: <b class="ltr">${sar(t)}</b> ر.س من <b class="ltr">${sar(r2(open.reduce((a, c) => a + Number(c.amount), 0)))}</b> ر.س`; return ids; };
-    $("#sall", d).addEventListener("change", (e) => { boxes.forEach((b) => (b.checked = e.target.checked)); sum(); });
-    boxes.forEach((b) => b.addEventListener("change", sum)); sum();
+    const f = $("#sf", d), boxes = $$("[name=ids]", d), se = $("#se", d);
+    const fees = $("#sfees", d);
+    const drawFees = (list) => (fees.innerHTML = list.map((v) => `<button type="button" class="chip" data-fee="${v}"><span class="ltr">${sar(v)}</span></button>`).join(""));
+    drawFees(FEE_DEFAULTS); feeChoices().then(drawFees);
+    fees.addEventListener("click", (e) => { const b = e.target.closest("[data-fee]"); if (!b) return; f.fee_amt.value = b.dataset.fee; calc(); });
+    const calc = () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => b.value), sel = open.filter((c) => ids.includes(c.id));
+      const tot = r2(sel.reduce((a, c) => a + Number(c.amount), 0)), mode = f.mode.value;
+      $("#samtw", d).hidden = mode !== "part"; $("#sfeew", d).hidden = !f.fee.checked;
+      const amt = mode === "full" ? tot : mode === "half" ? r2(tot / 2) : r2(Math.abs(num(f.amt.value)));
+      const fee = f.fee.checked ? r2(Math.abs(num(f.fee_amt.value))) : 0;
+      $$("[data-fee]", d).forEach((b) => b.classList.toggle("on", f.fee.checked && Number(b.dataset.fee) === fee));
+      const lines = amt > 0 && amt <= tot ? allocate(sel, amt) : [];
+      $("#stot", d).innerHTML = `المحوَّل الآن: <b class="ltr">${sar(amt)}</b> ر.س من <b class="ltr">${sar(tot)}</b> ر.س، ويبقى له <b class="ltr">${sar(r2(Math.max(tot - amt, 0)))}</b> ر.س`
+        + (lines.length ? `<br><small>ينزل في الحركات: ${lines.map((l) => `${esc(l.c.category)} <span class="ltr">${sar(l.part)}</span>${l.partial ? " (جزء)" : ""}`).join("، ")}${fee ? `، ثم عمولة تحويل <span class="ltr">${sar(fee)}</span>` : ""}</small>` : "");
+      return { ids, tot, amt, fee, mode };
+    };
+    $("#sall", d).addEventListener("change", (e) => { boxes.forEach((b) => (b.checked = e.target.checked)); calc(); });
+    f.addEventListener("input", calc); f.addEventListener("change", calc); calc();
     $("#sgo", d).addEventListener("click", async (e) => {
-      const B = e.currentTarget, ids = sum(), se = $("#se", d);
-      const p2 = !ids.length ? "اختر مبلغاً واحداً على الأقل" : !f.date.value ? "اختر تاريخ التحويل" : null;
+      const B = e.currentTarget, v = calc();
+      const p2 = !v.ids.length ? "اختر مبلغاً واحداً على الأقل" : !(v.amt > 0) ? "اكتب المبلغ المحوَّل" : v.amt > v.tot ? `المبلغ أكبر من المستحق (${sar(v.tot)} ر.س)`
+        : !f.date.value ? "اختر تاريخ التحويل" : f.fee.checked && !(v.fee > 0) ? "اختر عمولة التحويل أو اكتبها" : null;
       if (p2) { se.textContent = p2; se.hidden = false; return; }
       busy(B, true);
-      try { const n = await store.partners.settle(ids, f.date.value, f.ref.value.trim()); dlg.close(); toast(`سُجّل التحويل (${n} مبلغ) في الحركات`); reload(); }
-      catch (x) { se.textContent = errText(x); se.hidden = false; busy(B, false); }
+      try {
+        await store.partners.settle(v.ids, f.date.value, f.ref.value.trim(), { amount: v.mode === "full" ? null : v.amt, fee: v.fee });
+        dlg.close(); toast(`سُجّل تحويل ${sar(v.amt)} ر.س${v.fee ? " وعمولته" : ""} في الحركات`); reload();
+      } catch (x) { se.textContent = errText(x); se.hidden = false; busy(B, false); }
     });
   });
   dlg.style.maxWidth = "640px"; dlg.addEventListener("close", () => (dlg.style.maxWidth = ""), { once: true });
@@ -232,7 +272,7 @@ function voidDialog(c, reject = false) {
 
 function unsettleDialog(c, P) {
   modal(`<header><h3>تراجع عن التحويل</h3></header>
-    <form class="db" id="uf" novalidate><div class="alert warn">سطر التحويل في الحركات يصير «ملغى» ويرجع لرصيد الشركة، والمبلغ يرجع مستحقاً للشريك ${esc(P[c.partner_id]?.name || "")}.</div>
+    <form class="db" id="uf" novalidate><div class="alert warn">سطر التحويل في الحركات يصير «ملغى» ويرجع لرصيد الشركة، والمبلغ يرجع مستحقاً للشريك ${esc(P[c.partner_id]?.name || "")}${c.split_from ? " ويرجع مع باقيه سطراً واحداً" : ""}. لو كان للتحويل عمولة، تُلغى لما تتراجع عن كل مبالغ نفس التحويل.</div>
       <p class="muted" style="margin:0">${esc(c.category)} · ${sar(c.amount)} ر.س · حُوّل ${fmtDate(c.settled_on)}</p>
       <label class="field"><span>السبب</span><input class="in" name="reason" data-sg="partner.undo" autocomplete="off" maxlength="400" placeholder="مثال: الحوالة لم تتم"></label>
       <div class="alert err" id="ue" hidden></div></form>
