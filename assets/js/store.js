@@ -547,25 +547,45 @@ function demoStore() {
         Object.assign(r, patch, { updated_by: u.id, updated_at: new Date().toISOString() }); save(db); return r;
       },
       async fileUrl(c) { return window.__pcFiles?.[c.id] || null; },
-      async settle(ids, date, ref) {
+      async settle(ids, date, ref, opt = {}) {
         const u = need("ledger.private"); const db = load(); db.gl ||= []; let n = 0;
         const P = Object.fromEntries((db.gl_partners || []).map((p) => [p.id, p.name]));
-        (db.gl_partner_claims || []).filter((c) => ids.includes(c.id) && c.status === "open").sort((a, b) => a.paid_on.localeCompare(b.paid_on)).forEach((c) => {
-          const g = { id: crypto.randomUUID(), seq: db.gl.length + 1, created_by: u.id, created_at: new Date().toISOString(), entry_date: date, name: P[c.partner_id],
-            description: ["تحويل مستحق للشريك " + P[c.partner_id], c.description].filter(Boolean).join(" · "), note: ["دفعه الشريك من حسابه بتاريخ " + c.paid_on, c.ref].filter(Boolean).join(" · "),
-            ref: ref || null, debit: 0, credit: Number(c.amount), category: c.category, src_ref: `PCL-${c.id}-${Date.now()}`, voided: false,
-            extra: { partner_id: c.partner_id, partner_name: P[c.partner_id], claim_id: c.id, partner_paid_on: c.paid_on } };
-          db.gl.push(g); Object.assign(c, { status: "settled", settled_on: date, settle_ref: ref || null, settle_gl_id: g.id, settled_by: u.id }); n++;
-        });
-        if (!n) throw new AppError("bad", "لا توجد مبالغ مستحقة مفتوحة للتحويل");
-        audit(db, "partner.settle", "حسابات الشركاء", { count: n }); save(db); return n;
+        const L = (db.gl_partner_claims || []).filter((c) => ids.includes(c.id) && c.status === "open")
+          .sort((a, b) => a.paid_on.localeCompare(b.paid_on) || String(a.created_at).localeCompare(String(b.created_at)));
+        const R = (x) => Math.round(x * 100) / 100, tot = R(L.reduce((a, c) => a + Number(c.amount), 0)), fee = R(Number(opt.fee || 0));
+        if (!tot) throw new AppError("bad", "لا توجد مبالغ مستحقة مفتوحة للتحويل");
+        let rem = R(opt.amount ?? tot);
+        if (!(rem > 0)) throw new AppError("bad", "اكتب المبلغ المحوَّل");
+        if (rem > tot) throw new AppError("bad", `المبلغ المحوَّل أكبر من المستحق المختار (${tot})`);
+        const batch = crypto.randomUUID(), now = new Date().toISOString(); let last;
+        const gl = (g) => { const x = { id: crypto.randomUUID(), seq: Math.max(0, ...db.gl.map((y) => Number(y.seq) || 0)) + 1, created_by: u.id, created_at: now, entry_date: date, ref: ref || null, debit: 0, voided: false, ...g }; db.gl.push(x); return x; };
+        for (const c of L) {
+          if (rem <= 0) break;
+          const part = R(Math.min(rem, Number(c.amount))), partial = part < Number(c.amount), root = c.split_from || c.id;
+          if (partial) db.gl_partner_claims.push({ ...c, id: crypto.randomUUID(), amount: R(Number(c.amount) - part), status: "open", split_from: root });
+          const g = gl({ name: P[c.partner_id], description: [(partial ? "تحويل جزء من مستحق الشريك " : "تحويل مستحق للشريك ") + P[c.partner_id], c.description].filter(Boolean).join(" · "),
+            note: ["دفعه الشريك من حسابه بتاريخ " + c.paid_on, c.ref].filter(Boolean).join(" · "), credit: part, category: c.category, src_ref: `PCL-${c.id}-${Date.now()}${n}`,
+            extra: { partner_id: c.partner_id, partner_name: P[c.partner_id], claim_id: c.id, partner_paid_on: c.paid_on, settle_batch: batch } });
+          Object.assign(c, { amount: part, status: "settled", settled_on: date, settle_ref: ref || null, settle_gl_id: g.id, settled_by: u.id, settle_batch: batch, ...(partial ? { split_from: root } : {}) });
+          rem = R(rem - part); n++; last = c;
+        }
+        if (fee > 0) gl({ name: P[last.partner_id], description: "عمولة تحويل", note: "عمولة تحويل مستحق الشريك " + P[last.partner_id], credit: fee, src_ref: "PCF-" + batch, extra: { partner_id: last.partner_id, partner_name: P[last.partner_id], settle_batch: batch } });
+        audit(db, "partner.settle", "حسابات الشركاء", { count: n, fee }); save(db); return n;
       },
       async unsettle(id, reason) {
         need("ledger.private"); if ((reason || "").trim().length < 3) throw new AppError("bad", "اكتب سبب التراجع");
-        const db = load(); const c = (db.gl_partner_claims || []).find((x) => x.id === id);
+        const db = load(); const L = db.gl_partner_claims || [], c = L.find((x) => x.id === id);
         if (!c || c.status !== "settled") throw new AppError("bad", "هذا المستحق غير مُسوّى");
-        const g = (db.gl || []).find((x) => x.id === c.settle_gl_id); if (g) Object.assign(g, { voided: true, void_reason: "تراجع عن تحويل مستحق الشريك: " + reason.trim() });
-        Object.assign(c, { status: "open", settled_on: null, settle_ref: null, settle_gl_id: null, settled_by: null }); save(db);
+        const why = "تراجع عن تحويل مستحق الشريك: " + reason.trim(), batch = c.settle_batch;
+        const g = (db.gl || []).find((x) => x.id === c.settle_gl_id); if (g) Object.assign(g, { voided: true, void_reason: why });
+        Object.assign(c, { status: "open", settled_on: null, settle_ref: null, settle_gl_id: null, settled_by: null, settle_batch: null });
+        if (c.split_from) {
+          const s = L.filter((x) => x.status === "open" && x.id !== c.id && (x.split_from || x.id) === c.split_from).sort((a, b) => (b.id === c.split_from) - (a.id === c.split_from))[0];
+          if (s) { s.amount = Math.round((Number(s.amount) + Number(c.amount)) * 100) / 100; L.splice(L.indexOf(c), 1); }
+        }
+        if (batch && !L.some((x) => x.settle_batch === batch && x.status === "settled"))
+          (db.gl || []).filter((x) => x.src_ref === "PCF-" + batch && !x.voided).forEach((x) => Object.assign(x, { voided: true, void_reason: why }));
+        save(db);
       },
     },
     /* التوقيع الإلكتروني (تجريبي: داخل هذا المتصفح فقط) */
@@ -871,7 +891,7 @@ function supaStore() {
         if (error) throw new AppError("bad", error.message);
         return data.signedUrl;
       },
-      async settle(ids, date, ref) { return check(await sb.rpc("settle_partner_claims", { p_ids: ids, p_date: date, p_ref: ref || "" })); },
+      async settle(ids, date, ref, opt = {}) { return check(await sb.rpc("settle_partner_claims2", { p_ids: ids, p_amount: opt.amount ?? null, p_date: date, p_ref: ref || "", p_fee: opt.fee || 0 })); },
       async unsettle(id, reason) { return check(await sb.rpc("unsettle_partner_claim", { p_id: id, p_reason: reason || "" })); },
     },
     /* التوقيع الإلكتروني: الرمز يُنشأ هنا ولا يُحفظ إلا مُجزّأً (hash) */
