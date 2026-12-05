@@ -49,7 +49,7 @@ async function viewGl(me) {
       <select class="in" id="fs"><option value="">كل المصادر</option>${Object.entries(SRC).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
       <select class="in" id="fc"><option value="">كل الأنواع</option>${Object.entries(CLASSES).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}<option value="none">بدون نوع</option></select>
       <label class="chk"><input type="checkbox" id="fv"> إظهار الملغاة</label>
-      <label class="chk"><input type="checkbox" id="fo"> الأحدث أولاً</label>
+      <label class="chk"><input type="checkbox" id="fo" checked> الأحدث أولاً</label>
       <input class="in" id="q" type="search" placeholder="بحث في البيان أو المرجع">
     </div>
     <section class="panel" id="list"></section>
@@ -74,18 +74,21 @@ async function viewGl(me) {
         : `<div class="stat"><span>عدد الحركات</span><b>${L.length}<small>حركة: ${L.filter((r) => r.debit).length} قبض و${L.filter((r) => r.credit).length} صرف</small></b></div>`}`;
     const f = inP.filter((r) => (fv || !r.voided) && (!fs || r.src === fs) && (!fc || (fc === "none" ? !r.cls : r.cls === fc))
       && (!q || [r.name, r.description, r.note, r.reason, r.ref, r.category].join(" ").includes(q)));
-    if ($("#fo").checked) f.reverse();
+    const newest = $("#fo").checked;
+    if (newest) f.reverse();
     const refOf = (r) => (blank(r.ref) ? "" : r.ref);
+    const openRow = `<tr class="open"><td colspan="5">الرصيد الافتتاحي قبل ${fmtDate(from)}</td><td class="amt ltr${opening < 0 ? " neg" : ""}">${sar(opening)}</td>${edit ? "<td></td>" : ""}</tr>`;
+    const totRow = `<tr class="tot"><td colspan="2">المجموع</td><td class="amt ltr">${sar(tD)}</td><td class="amt ltr">${sar(tC)}</td><td></td><td class="amt ltr${bal < 0 ? " neg" : ""}">${sar(bal)}</td>${edit ? "<td></td>" : ""}</tr>`;
     $("#list").innerHTML = !f.length ? `<div class="empty"><b>لا توجد حركات في هذه الفترة</b>${edit ? "أضف حركة، أو استورد ملف Excel." : ""}</div>` :
       `<div class="scroll"><table class="t gl"><thead><tr><th>التاريخ<small>Date</small></th><th>البيان<small>Expenses</small></th><th class="amt">المقبوضات<small>Total Collection</small></th><th class="amt">المدفوعات<small>Total Payment</small></th><th>مرجع الدفع<small>Payment Reference</small></th><th class="amt">الرصيد<small>Balance</small></th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
-      <tr class="open"><td colspan="5">الرصيد الافتتاحي قبل ${fmtDate(from)}</td><td class="amt ltr${opening < 0 ? " neg" : ""}">${sar(opening)}</td>${edit ? "<td></td>" : ""}</tr>
+      ${newest ? totRow : openRow}
       ${f.map((r) => `<tr data-id="${r.id}" class="${r.voided ? "void" : ""}"><td class="num" style="white-space:nowrap">${fmtDate(r.entry_date)}${r.src !== "import" ? `<br><small class="muted">${SRC[r.src]}</small>` : ""}</td>
         <td class="desc">${esc(r.description || r.name || "")}${r.name && r.description ? `<small>${esc(r.name)}</small>` : ""}${r.extra?.owner_name ? `<small>المالك: ${esc(r.extra.owner_name)}</small>` : ""}${r.cls ? ` <span class="tag ${r.cls === "rev" ? "ok" : r.cls === "exp" ? "cu" : ""}">${CLASSES[r.cls]}</span>` : r.category ? ` <span class="tag">${esc(r.category)}</span>` : ""}${r.fee && r.cls === "trust" ? `<small>أتعاب إدارة ${sar(r.fee)}</small>` : ""}${r.note ? `<small>ملاحظة: ${esc(r.note)}</small>` : ""}${r.reason ? `<small>السبب: ${esc(r.reason)}</small>` : ""}${r.voided ? `<small><span class="tag no">ملغى</span> ${esc(r.void_reason || "")}</small>` : ""}</td>
         <td class="amt ltr cin">${r.debit ? sar(r.debit) : ""}</td><td class="amt ltr cout">${r.credit ? sar(r.credit) : ""}</td>
         <td class="ref ltr">${refOf(r) ? esc(refOf(r)) : '<span class="muted">—</span>'}</td>
         <td class="amt ltr bal${r.bal < 0 ? " neg" : ""}">${sar(r.bal)}</td>
         ${edit ? `<td class="acts"><button class="btn ghost sm" data-up title="تقديم">▲</button><button class="btn ghost sm" data-dn title="تأخير">▼</button><button class="btn ghost sm" data-ed>تعديل</button><button class="btn ghost sm" data-del>حذف</button></td>` : ""}</tr>`).join("")}
-      </tbody><tfoot><tr><td colspan="2">المجموع</td><td class="amt ltr">${sar(tD)}</td><td class="amt ltr">${sar(tC)}</td><td></td><td class="amt ltr${bal < 0 ? " neg" : ""}">${sar(bal)}</td>${edit ? "<td></td>" : ""}</tr></tfoot></table></div>`;
+      ${newest ? openRow : ""}</tbody>${newest ? "" : `<tfoot>${totRow}</tfoot>`}</table></div>`;
     if (!edit) return;
     const rowOf = (b) => rows.find((x) => x.id === b.closest("tr").dataset.id);
     $$("[data-ed]", view).forEach((b) => b.addEventListener("click", () => entryDialog(rowOf(b), set, [], rows)));
@@ -97,8 +100,8 @@ async function viewGl(me) {
       busy(b, true);
       try { const a = r.seq, c = o.seq; await store.gl.update(r.id, { seq: c }); await store.gl.update(o.id, { seq: a }); reload(); } catch (x) { toast(errText(x), true); busy(b, false); }
     };
-    $$("[data-up]", view).forEach((b) => b.addEventListener("click", () => move(b, -1)));
-    $$("[data-dn]", view).forEach((b) => b.addEventListener("click", () => move(b, 1)));
+    $$("[data-up]", view).forEach((b) => b.addEventListener("click", () => move(b, $("#fo").checked ? 1 : -1)));
+    $$("[data-dn]", view).forEach((b) => b.addEventListener("click", () => move(b, $("#fo").checked ? -1 : 1)));
   };
   ["from", "to", "fs", "fc", "fv", "fo", "q"].forEach((id) => $("#" + id).addEventListener("input", draw));
   $("#add")?.addEventListener("click", () => entryDialog(null, set, partners));
