@@ -2,7 +2,7 @@
 // المفتاح العام (anon / publishable) آمن للنشر، فالحماية الفعلية في سياسات قاعدة البيانات.
 // إذا تُركتا فارغتين تعمل اللوحة في "الوضع التجريبي" وتُحفظ البيانات في هذا المتصفح فقط.
 export const CONFIG = {
-  SUPABASE_URL: "https://jsjdhviwqjfeitmwfxrq.supabase.co",
+  SUPABASE_URL: "",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzamRodml3cWpmZWl0bXdmeHJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwODA2ODQsImV4cCI6MjExMTY1NjY4NH0.wkEUCS_dgmZutinn00ZGnhySS6eqGfukB-0K1MLTkL4",
   SITE_URL: "https://admin.h-j-f.com",   // يُستخدم في رابط التحقق داخل رمز QR
   IDLE_MINUTES: 30,                     // خروج تلقائي بعد ٣٠ دقيقة بدون نشاط
