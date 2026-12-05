@@ -124,15 +124,15 @@ function entryDialog(r, set, partners = []) {
       <fieldset class="fs" id="gco">
       <div class="row c2"><label class="field"><span>التاريخ <em>Date</em></span><input class="in ltr" type="date" name="entry_date" value="${esc(r?.entry_date || riyadhToday())}" style="text-align:right"></label>
       <label class="field"><span>مرجع الدفع <em>Payment Reference (اختياري)</em></span><input class="in ltr" name="ref" maxlength="60" value="${esc(blank(r?.ref) ? "" : r.ref)}" style="text-align:right" placeholder="رقم الحوالة أو السند"></label></div>
-      <label class="field"><span>البيان <em>Expenses</em></span><input class="in" name="description" maxlength="500" value="${esc(r?.description || "")}" placeholder="مثال: حوالة لنايف رسوم التراخيص، أو سعي تأجير مستودع"></label>
+      <label class="field"><span>البيان <em>Expenses</em></span><input class="in" name="description" data-sg="gl.desc" autocomplete="off" maxlength="500" value="${esc(r?.description || "")}" placeholder="مثال: حوالة لنايف رسوم التراخيص، أو سعي تأجير مستودع"></label>
       <div class="row c2"><label class="field"><span>المقبوضات <em>Total Collection</em></span><input class="in ltr" name="debit" inputmode="decimal" value="${r?.debit || ""}" style="text-align:right" placeholder="المبلغ الداخل"></label>
       <label class="field"><span>المدفوعات <em>Total Payment</em></span><input class="in ltr" name="credit" inputmode="decimal" value="${r?.credit || ""}" style="text-align:right" placeholder="المبلغ الخارج"></label></div>
       <label class="chk" id="gfee"${r ? " hidden" : ""}><input type="checkbox" name="fee"> أضف سطر «عمولة تحويل» بعدها <input class="in ltr sm" name="fee_amt" inputmode="decimal" value="0.58" style="width:80px;text-align:right;display:inline-block"> ر.س</label>
       <details${r && (r.name || r.category || r.note || r.reason) ? " open" : ""}><summary class="muted" style="cursor:pointer;font-size:15px">تفاصيل إضافية (الاسم، النوع، ملاحظة)</summary>
-      <label class="field"><span>الاسم</span><input class="in" name="name" maxlength="200" value="${esc(r?.name || "")}" placeholder="مثال: فهد الدوسري، أو بنك الراجحي"></label>
+      <label class="field"><span>الاسم</span><input class="in" name="name" data-sg="gl.name" autocomplete="off" maxlength="200" value="${esc(r?.name || "")}" placeholder="مثال: فهد الدوسري، أو بنك الراجحي"></label>
       <label class="field"><span>النوع <em>(يحدد هل هو إيراد أو مصروف أو أمانة)</em></span><select class="in" name="category"><option value="">بدون</option>${cats.map((c) => `<option${r?.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       <label class="field"><span>الملاحظة</span><textarea class="in" name="note" rows="2" maxlength="1000">${esc(r?.note || "")}</textarea></label>
-      <label class="field"><span>السبب</span><input class="in" name="reason" maxlength="500" value="${esc(r?.reason || "")}"></label>
+      <label class="field"><span>السبب</span><input class="in" name="reason" data-sg="gl.reason" autocomplete="off" maxlength="500" value="${esc(r?.reason || "")}"></label>
       </details>
       ${r?.voided ? `<label class="chk"><input type="checkbox" name="unvoid"> إرجاع القيد ضمن الرصيد (إلغاء علامة "ملغى")</label>` : ""}
       </fieldset>

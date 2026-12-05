@@ -124,7 +124,7 @@ export function claimFields(partners, c, pre = {}) {
       <label class="field"><span>نوع المصروف <em>(يُحسب على الشركة بهذا النوع)</em></span><select class="in" name="category">${cats.map((x) => `<option${(c?.category || pre.category) === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label></div>
     <div class="row c2"><label class="field"><span>تاريخ الدفع</span><input class="in ltr" type="date" name="paid_on" value="${esc(c?.paid_on || pre.date || riyadhToday())}" style="text-align:right"></label>
       <label class="field"><span>المبلغ (ر.س)</span><input class="in ltr" name="amount" inputmode="decimal" value="${c?.amount ?? pre.amount ?? ""}" style="text-align:right"></label></div>
-    <label class="field"><span>البيان</span><input class="in" name="description" maxlength="500" value="${esc(c?.description ?? pre.description ?? "")}" placeholder="مثال: رسوم تجديد السجل التجاري"></label>
+    <label class="field"><span>البيان</span><input class="in" name="description" data-sg="gl.desc" autocomplete="off" maxlength="500" value="${esc(c?.description ?? pre.description ?? "")}" placeholder="مثال: رسوم تجديد السجل التجاري"></label>
     <div class="row c2"><label class="field"><span>رقم الإيصال أو الفاتورة <em>(اختياري)</em></span><input class="in ltr" name="ref" maxlength="60" value="${esc(c?.ref ?? pre.ref ?? "")}" style="text-align:right"></label>
       <label class="field"><span>صورة الإيصال <em>(اختياري، PDF أو صورة)</em></span>${c?.file_path ? `<small class="muted" style="display:block;padding:10px 0">مرفق: ${esc(c.file_name || "إيصال")}</small>` : '<input class="in" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,image/*,application/pdf">'}</label></div>
     <label class="field"><span>ملاحظة <em>(اختياري)</em></span><textarea class="in" name="note" rows="2" maxlength="1000">${esc(c?.note ?? pre.note ?? "")}</textarea></label>`;
@@ -190,7 +190,7 @@ function voidDialog(c, reject = false) {
   modal(`<header><h3>${reject ? "رفض المطالبة" : "إلغاء المبلغ"}</h3></header>
     <form class="db" id="vf" novalidate><div class="alert warn">${reject ? "يشوف الشريك أنها مرفوضة مع السبب، ولا تدخل الحسابات." : "يبقى في السجل بعلامة «ملغى»، ولا يُحسب مصروفاً ولا مستحقاً للشريك."}</div>
       <p class="muted" style="margin:0">${esc(c.category || "")} ${sar(c.amount)} ر.س · ${fmtDate(c.paid_on)}</p>
-      <label class="field"><span>${reject ? "سبب الرفض (يظهر للشريك)" : "سبب الإلغاء"}</span><input class="in" name="reason" maxlength="500" placeholder="${reject ? "مثال: المبلغ شخصي وليس للشركة" : "مثال: سُجّل مرتين"}"></label>
+      <label class="field"><span>${reject ? "سبب الرفض (يظهر للشريك)" : "سبب الإلغاء"}</span><input class="in" name="reason" data-sg="${reject ? "partner.reject" : "partner.void"}" autocomplete="off" maxlength="500" placeholder="${reject ? "مثال: المبلغ شخصي وليس للشركة" : "مثال: سُجّل مرتين"}"></label>
       <div class="alert err" id="ve" hidden></div></form>
     <footer><button class="btn danger" id="vgo" type="button">${reject ? "رفض" : "إلغاء المبلغ"}</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
     $("#vgo", d).addEventListener("click", async (e) => {
@@ -207,7 +207,7 @@ function unsettleDialog(c, P) {
   modal(`<header><h3>تراجع عن التحويل</h3></header>
     <form class="db" id="uf" novalidate><div class="alert warn">سطر التحويل في الحركات يصير «ملغى» ويرجع لرصيد الشركة، والمبلغ يرجع مستحقاً للشريك ${esc(P[c.partner_id]?.name || "")}.</div>
       <p class="muted" style="margin:0">${esc(c.category)} · ${sar(c.amount)} ر.س · حُوّل ${fmtDate(c.settled_on)}</p>
-      <label class="field"><span>السبب</span><input class="in" name="reason" maxlength="400" placeholder="مثال: الحوالة لم تتم"></label>
+      <label class="field"><span>السبب</span><input class="in" name="reason" data-sg="partner.undo" autocomplete="off" maxlength="400" placeholder="مثال: الحوالة لم تتم"></label>
       <div class="alert err" id="ue" hidden></div></form>
     <footer><button class="btn danger" id="ugo" type="button">تراجع</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {
     $("#ugo", d).addEventListener("click", async (e) => {

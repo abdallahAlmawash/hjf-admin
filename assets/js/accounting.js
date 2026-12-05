@@ -189,8 +189,8 @@ function entryDialog(done, preset) {
       <div class="row c2"><label class="field"><span>المبلغ (ر.س)</span><input class="in ltr" name="amount" inputmode="decimal" style="text-align:right"></label>
       <label class="field"><span>النوع</span><select class="in" name="category"></select></label></div>
       <div class="row c2"><label class="field"><span>الحساب</span><select class="in" name="account">${ACCOUNTS.map((a) => `<option>${a}</option>`).join("")}</select></label>
-      <label class="field"><span>الطرف <em>(اختياري)</em></span><input class="in" name="party" maxlength="100" placeholder="مثال: وزارة التجارة"></label></div>
-      <label class="field"><span>البيان</span><input class="in" name="description" maxlength="140" placeholder="مثال: تجديد اشتراك منصة إيجار"></label>
+      <label class="field"><span>الطرف <em>(اختياري)</em></span><input class="in" name="party" data-sg="fin.party" autocomplete="off" maxlength="100" placeholder="مثال: وزارة التجارة"></label></div>
+      <label class="field"><span>البيان</span><input class="in" name="description" data-sg="gl.desc" autocomplete="off" maxlength="140" placeholder="مثال: تجديد اشتراك منصة إيجار"></label>
       <label class="field"><span>السبب أو الملاحظة</span><textarea class="in" name="notes" rows="3" maxlength="1000" placeholder="مثال: طُلب مني دفع الرسوم لإصدار تصريح الإعلان، والإيصال محفوظ في البريد"></textarea></label>
       <div class="row c2"><label class="field"><span>رقم الإيصال أو الفاتورة <em>(اختياري)</em></span><input class="in ltr" name="ref_no" maxlength="40" style="text-align:right"></label>
       <label class="chk" style="align-self:end;padding-bottom:10px" id="vatw"><input type="checkbox" name="has_vat"> عليه فاتورة ضريبية (ضريبة مدخلات)</label></div>

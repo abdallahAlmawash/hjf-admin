@@ -258,7 +258,7 @@ async function viewLease(me, id) {
         </section>
         <section class="panel"><header><h2>سجل المتابعة</h2></header>
           ${M ? `<form class="fu-add" id="fu"><select class="in" name="kind"><option>اتصال</option><option>رسالة واتساب</option><option>وعد بالسداد</option><option>زيارة</option><option>تجديد العقد</option><option>أخرى</option></select>
-            <input class="in" name="text" maxlength="300" placeholder="ماذا حصل؟ مثال: اتصلت عليه ووعد بالسداد يوم الأحد" required><button class="btn sec" type="submit">إضافة</button></form>` : ""}
+            <input class="in" name="text" data-sg="pm.followup" autocomplete="off" maxlength="300" placeholder="ماذا حصل؟ مثال: اتصلت عليه ووعد بالسداد يوم الأحد" required><button class="btn sec" type="submit">إضافة</button></form>` : ""}
           ${fu.length ? `<ul class="fu-list">${fu.map((x) => `<li><b>${esc(x.kind || "متابعة")}</b> ${esc(x.text)}<small class="muted">${esc(x.by_name || "")} · ${fmtDate(String(x.at).slice(0, 10))}</small></li>`).join("")}</ul>` : '<div class="empty" style="padding:18px">لا توجد متابعات مسجلة بعد</div>'}
         </section>
       </div>
@@ -268,7 +268,7 @@ async function viewLease(me, id) {
             ["آخر موعد لإيقاف التجديد", l.auto_renew !== false ? `${fmtDate(nb)} <small class="muted">${nLeft >= 0 ? `(بعد ${nLeft} يوم)` : "(فات)"}</small>` : ""], ["القرار", RENEW[dec]], ["ملاحظة القرار", esc(l.renew_note || "")]])}</dl>
           <p class="muted" style="font-size:14px;margin:10px 0">في إيجار يتجدد العقد تلقائياً ما لم يُبلَّغ الطرف الآخر قبل ${Number(D.notice_days) || NOTICE_DAYS} يوماً من نهايته. التذكير يبدأ قبل ${END_REMIND} يوماً، ويتوقف بعد تسجيل القرار.</p>
           ${M && l.status === "active" ? `<form id="rn" class="rn"><div class="seg">${Object.entries(RENEW).map(([k, v]) => `<label><input type="radio" name="d" value="${k}"${k === dec ? " checked" : ""}><span>${v}</span></label>`).join("")}</div>
-            <input class="in" name="note" maxlength="300" placeholder="ملاحظة (اختياري): مثال تم الاتفاق على رفع الإيجار" value="${esc(l.renew_note || "")}"><button class="btn sec sm" type="submit">حفظ القرار</button></form>` : ""}
+            <input class="in" name="note" data-sg="pm.renew_note" autocomplete="off" maxlength="300" placeholder="ملاحظة (اختياري): مثال تم الاتفاق على رفع الإيجار" value="${esc(l.renew_note || "")}"><button class="btn sec sm" type="submit">حفظ القرار</button></form>` : ""}
         </div></section>
         <section class="panel"><header><h2>بيانات العقد</h2></header><div class="pad"><dl class="kv">${kvRows([
           ["النوع", l.usage ? `${usageTag(l.usage)}${D.property_usage ? ` <small class="muted">${esc(D.property_usage)}</small>` : ""}` : "غير محدد"],
@@ -632,7 +632,7 @@ async function viewStatement(me, arg) {
       </fieldset>
       <fieldset><legend>المصروفات على عقار المالك <em class="muted" style="font-weight:400">(تُخصم من الكشف)</em></legend>
         <div id="expl"></div>
-        ${M ? `<label class="field"><span>البيان</span><input class="in" name="exp_desc" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
+        ${M ? `<label class="field"><span>البيان</span><input class="in" name="exp_desc" data-sg="pm.exp" autocomplete="off" maxlength="100" placeholder="صيانة سباكة، الدور الأول"></label>
         <div class="row c2"><label class="field"><span>المبلغ</span><input class="in ltr" name="exp_amt" inputmode="decimal" style="text-align:right"></label>
         <label class="field"><span>تاريخ المصروف</span><input class="in ltr" type="date" name="exp_date" value="${today}" style="text-align:right"></label></div>
         <div><button class="btn sec sm" type="button" id="addExp">إضافة المصروف</button></div>` : ""}

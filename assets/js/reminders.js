@@ -47,12 +47,12 @@ async function viewReminders(me) {
 function editDialog(r, done) {
   modal(`<header><h3>${r ? "تعديل تذكير" : "إضافة تذكير"}</h3></header>
     <form class="db" id="rf" novalidate>
-      <label class="field"><span>البند</span><input class="in" name="title" maxlength="80" value="${esc(r?.title || "")}" placeholder="مثال: تصريح إعلان لوحة أدوار القيروان"></label>
+      <label class="field"><span>البند</span><input class="in" name="title" data-sg="reminder.title" autocomplete="off" maxlength="80" value="${esc(r?.title || "")}" placeholder="مثال: تصريح إعلان لوحة أدوار القيروان"></label>
       <div class="row c2"><label class="field"><span>النوع</span><select class="in" name="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${r?.category === k ? " selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="field"><span>الرقم <em>(اختياري)</em></span><input class="in ltr" name="ref_no" maxlength="40" value="${esc(r?.ref_no || "")}" style="text-align:right"></label></div>
       <div class="row c2"><label class="field"><span>تاريخ الانتهاء</span><input class="in ltr" type="date" name="expires_on" value="${r?.expires_on || ""}" style="text-align:right"></label>
       <label class="field"><span>نبّهني قبل (يوم)</span><input class="in ltr" name="remind_days" inputmode="numeric" value="${r?.remind_days ?? 60}" style="text-align:right"></label></div>
-      <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" maxlength="140" value="${esc(r?.notes || "")}"></label>
+      <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" data-sg="reminder.notes" autocomplete="off" maxlength="140" value="${esc(r?.notes || "")}"></label>
       <div class="alert err" id="re" hidden></div>
     </form>
     <footer><button class="btn" id="rgo" type="button">حفظ</button><button class="btn sec" data-close type="button">رجوع</button></footer>`, (d) => {

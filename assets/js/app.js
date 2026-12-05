@@ -16,6 +16,7 @@ import { trashRoutes, voidDialog as voidDocDialog, trashDocDialog } from "./tras
 import { glRoutes } from "./ledger-private.js";
 import { viewHome as homeView } from "./home.js";
 import { fileRoutes } from "./files.js";
+import { initSuggest } from "./suggest.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -208,18 +209,18 @@ async function viewNewReceipt(_m, type = "receipt", draftId) {
         <fieldset>
           <legend>البيان</legend>
           <label class="field"><span>نوع المبلغ</span><select class="in" name="purpose_type">${(type === "payment" ? PAY_PURPOSES : PURPOSES).map((p) => `<option>${p}</option>`).join("")}</select></label>
-          <label class="field"><span>التفاصيل <em>(تظهر بعد نوع المبلغ)</em></span><input class="in" name="purpose" maxlength="140" placeholder="مثال: الدفعة الثانية من عقد الإيجار السنوي"></label>
-          <label class="field"><span>العقار / الوحدة <em>(اختياري)</em></span><input class="in" name="property" maxlength="100"></label>
+          <label class="field"><span>التفاصيل <em>(تظهر بعد نوع المبلغ)</em></span><input class="in" name="purpose" data-sg="${type}.purpose" autocomplete="off" maxlength="140" placeholder="مثال: الدفعة الثانية من عقد الإيجار السنوي"></label>
+          <label class="field"><span>العقار / الوحدة <em>(اختياري)</em></span><input class="in" name="property" data-sg="property" autocomplete="off" maxlength="100"></label>
         </fieldset>
         <fieldset>
           <legend>طريقة الدفع</legend>
           <div class="seg" role="radiogroup">${Object.entries(METHODS).map(([k, v], i) => `<label><input type="radio" name="method" value="${k}"${i === 0 ? " checked" : ""}><span>${v}</span></label>`).join("")}</div>
           <div class="row c2" id="mx" hidden>
-            <label class="field"><span>البنك</span><input class="in" name="bank" maxlength="40"></label>
+            <label class="field"><span>البنك</span><input class="in" name="bank" data-sg="bank" autocomplete="off" maxlength="40"></label>
             <label class="field"><span id="mrefL">رقم العملية</span><input class="in ltr" name="method_ref" maxlength="30" style="text-align:right"></label>
           </div>
           <label class="field" id="chq" hidden><span>تاريخ استحقاق الشيك</span><input class="in ltr" name="cheque_date" type="date" style="text-align:right"></label>
-          <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" maxlength="140"></label>
+          <label class="field"><span>ملاحظات <em>(اختياري)</em></span><input class="in" name="notes" data-sg="${type}.notes" autocomplete="off" maxlength="140"></label>
         </fieldset>
         <div class="alert err" id="fe" hidden style="margin:0 18px 14px"></div>
         <div class="foot"><button class="btn" type="submit" id="issue">إصدار السند</button><button class="btn sec" type="button" id="dsave">حفظ كمسودة</button><button class="btn sec" type="button" id="draftdl">${icon("dl")}تنزيل مسودة PDF</button><a class="btn ghost" href="${V.list}">إلغاء</a></div>
@@ -427,7 +428,7 @@ async function viewStaff() {
         <label class="field"><span>الاسم الكامل</span><input class="in" name="full_name" required maxlength="80"></label>
         <div class="row c2">
           <label class="field"><span>رقم الجوال</span><input class="in ltr" name="phone" required inputmode="numeric" placeholder="05XXXXXXXX" style="text-align:right"></label>
-          <label class="field"><span>المسمى الوظيفي <em>(اختياري)</em></span><input class="in" name="job_title" maxlength="60"></label>
+          <label class="field"><span>المسمى الوظيفي <em>(اختياري)</em></span><input class="in" name="job_title" data-sg="job_title" autocomplete="off" maxlength="60"></label>
         </div>
         <label class="field"><span>الدور</span><select class="in" name="role">${roleOpts("agent")}</select></label>
         <label class="field"><span>كلمة المرور المؤقتة</span><div class="pwbox"><input class="in ltr" name="password" value="${pw}" maxlength="72"><button class="btn sec" type="button" id="cp">نسخ</button></div>
@@ -494,6 +495,7 @@ async function viewAccount() {
 /* تشغيل                                                                */
 /* ------------------------------------------------------------------ */
 await store.init();
+initSuggest();
 me = await store.currentUser();
 if (!me) location.replace("index.html");
 else {

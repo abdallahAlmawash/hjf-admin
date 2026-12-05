@@ -422,6 +422,13 @@ function demoStore() {
         save(db);
       },
     },
+    /* القوائم المحفوظة للحقول (مشتركة بين كل المستخدمين) */
+    sg: {
+      async list() { me(); return (load().suggestions || []).map((x) => ({ ...x })); },
+      async add(field, value) { const u = me(); if (!u || u.role === "viewer") return; const db = load(); const L = (db.suggestions ||= []);
+        if (!L.some((x) => x.field === field && x.value === value)) { L.push({ field, value, created_at: new Date().toISOString() }); save(db); } },
+      async remove(field, value) { const db = load(); db.suggestions = (db.suggestions || []).filter((x) => !(x.field === field && x.value === value)); save(db); },
+    },
     /* المسودات */
     drafts: {
       async list() { const u = me(); const db = load(); const names = Object.fromEntries(db.staff.map((x) => [x.id, x.full_name]));
@@ -726,6 +733,11 @@ function supaStore() {
       },
       async ejarPaid(id, amount, date) { return check(await sb.rpc("add_ejar_payment", { p_id: id, p_amount: amount ?? null, p_date: date || null })); },
       async ejarUndo(pid) { return check(await sb.rpc("undo_ejar_payment", { p_payment: pid })); },
+    },
+    sg: {
+      async list() { return all(() => sb.from("suggestions").select("field,value,created_at").order("created_at")); },
+      async add(field, value) { const { error } = await sb.from("suggestions").upsert({ field, value }, { onConflict: "field,value", ignoreDuplicates: true }); if (error) throw new AppError("bad", error.message); },
+      async remove(field, value) { check(await sb.from("suggestions").delete().eq("field", field).eq("value", value)); },
     },
     drafts: {
       async list() {

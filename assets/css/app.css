@@ -626,3 +626,19 @@ table.bnd td:first-child{white-space:nowrap;font-weight:600;width:70px}
 .row.c4e{grid-template-columns:repeat(4,1fr)}
 .db fieldset.pset{display:flex;flex-direction:column;gap:12px;padding-bottom:12px}
 @media (max-width:700px){.row.c4e{grid-template-columns:1fr 1fr}}
+
+/* القوائم المحفوظة للحقول المكتوبة يدوياً (suggest.js) */
+.sg-pop{position:fixed;z-index:1000;overflow-y:auto;background:#FFFDF9;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 36px rgba(30,6,10,.18);padding:4px;font-size:15px;text-align:right;direction:rtl}
+.sg-pop[hidden]{display:none}
+.sg-pop .sg-h{font-size:12.5px;color:var(--muted);padding:6px 10px 4px}
+.sg-pop .sg-i{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:7px;cursor:pointer;line-height:1.5}
+.sg-pop .sg-i:hover,.sg-pop .sg-i.on{background:var(--cream)}
+.sg-pop .sg-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.sg-pop .sg-x{flex:none;border:0;background:transparent;color:var(--muted);font:inherit;font-size:16px;line-height:1;padding:4px 7px;border-radius:6px;cursor:pointer;opacity:.55}
+.sg-pop .sg-i:hover .sg-x,.sg-pop .sg-x.arm{opacity:1}
+.sg-pop .sg-x:hover{background:#F3DCDC;color:#8E1B1B}
+.sg-pop .sg-x.arm{background:#8E1B1B;color:#fff;font-size:12.5px;padding:5px 8px}
+.mp-list .mp-del{margin-inline-start:auto;border:0;background:transparent;color:var(--muted);font:inherit;font-size:16px;line-height:1;padding:3px 7px;border-radius:6px;cursor:pointer;opacity:.55}
+.mp-list label:hover .mp-del,.mp-list .mp-del.arm{opacity:1}
+.mp-list .mp-del:hover{background:#F3DCDC;color:#8E1B1B}
+.mp-list .mp-del.arm{background:#8E1B1B;color:#fff;font-size:12.5px;padding:5px 8px}

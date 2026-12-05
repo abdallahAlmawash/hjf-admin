@@ -164,7 +164,7 @@ function esignDialog(me, row, reload) {
     <form class="db" id="ef" novalidate>
       <p class="muted" style="margin:0;font-size:15px">يوقّع ممثل هجف هنا، ثم يُرسل رابط خاص للطرف الثاني عبر واتساب فيطّلع على العقد كاملاً ويوقّع من جواله. بعد توقيعه تعتمد النسخة الموقّعة من الأرشيف.</p>
       ${row.esign?.status === "pending" ? '<div class="alert warn" style="font-size:14.5px">يوجد رابط سابق لم يُوقَّع بعد، وسيُلغى عند إنشاء الرابط الجديد.</div>' : ""}
-      <div class="row c2"><label class="field"><span>ممثل هجف الموقّع</span><input class="in" name="signer" maxlength="80" value="${esc(row.data.hjf_rep_name || me.full_name)}"></label>
+      <div class="row c2"><label class="field"><span>ممثل هجف الموقّع</span><input class="in" name="signer" data-sg="hjf_rep_name" autocomplete="off" maxlength="80" value="${esc(row.data.hjf_rep_name || me.full_name)}"></label>
       <label class="field"><span>جوال ${esc(row.party_name)}</span><input class="in ltr" name="phone" value="${esc(partyPhone(row))}" placeholder="05XXXXXXXX" style="text-align:right"></label></div>
       <label class="field"><span>صلاحية الرابط</span><select class="in" name="days"><option value="3">٣ أيام</option><option value="7" selected>٧ أيام</option><option value="14">١٤ يوماً</option><option value="30">٣٠ يوماً</option></select></label>
       <div class="field"><span>توقيع ممثل هجف <button class="btn ghost sm" type="button" id="eclr" style="margin-inline-start:8px">مسح</button></span><canvas class="sigpad" id="epad"></canvas></div>
@@ -271,8 +271,21 @@ async function act(me, b, row) {
 /* ================================================================== */
 /* إنشاء عقد من قالب                                                   */
 /* ================================================================== */
-function fieldHtml(f, v) {
+// حقول العقود المكتوبة يدوياً التي تتكرر: كل حقل له قائمة محفوظة (الحقول المتشابهة تشترك في قائمة واحدة)
+const SG = {
+  city: "city", contract_city: "city", dispute_city: "city", work_city: "city", district: "district", deed_source: "deed_source",
+  owner_bank: "bank", partner_bank: "bank", owner_nationality: "nationality", party_nationality: "nationality",
+  owner_rep_capacity: "rep_title", owner_rep_title: "rep_title", party_rep_title: "rep_title", provider_rep_title: "rep_title", hjf_rep_title: "rep_title",
+  owner_authority: "authority", party_authority: "authority", owners_authority: "authority", owner_rep_doc: "authority",
+  hjf_rep_name: "hjf_rep_name", hjf_contact: "hjf_contact", hjf_referral_contact: "hjf_contact", provider_supervisor: "provider_supervisor",
+  company_form: "company_form", classification_field: "classification_field", party_registrar: "party_registrar", party_role: "party_role", provider_trade: "provider_trade",
+  platforms: "platforms", paid_ads: "paid_ads", photo_scope: "photo_scope", signboard: "signboard", social: "social", report_channel: "report_channel",
+  units_type: "units_type", excluded_items: "excluded_items", docs_other: "docs_other", remotes: "remotes", lease_term: "lease_term",
+  delay_penalty: "delay_penalty", payment_schedule: "payment_schedule", purpose_other: "purpose_other", unit: "property", property_name: "property",
+};
+function fieldHtml(f, v, tplId) {
   const val = v[f.k] ?? "";
+  const sg = f.k === "extra_terms" ? ` data-sg="terms.${tplId}" data-sg-lines autocomplete="off"` : (!f.type || f.type === "text") && SG[f.k] ? ` data-sg="${SG[f.k]}" autocomplete="off"` : "";
   const style = f.ltr || f.type === "num" ? ' style="text-align:right"' : "";
   const cls = `in${f.ltr || f.type === "num" ? " ltr" : ""}`;
   let input;
@@ -281,8 +294,8 @@ function fieldHtml(f, v) {
     const on = String(val).split("، ").filter(Boolean);
     input = `<div class="checks">${f.options.map((o) => `<label class="chk"><input type="checkbox" name="${f.k}" value="${esc(o)}"${on.includes(o) ? " checked" : ""}> ${esc(o)}</label>`).join("")}</div>`;
   }
-  else if (f.type === "area") input = `<textarea class="in" name="${f.k}" rows="${f.rows || 2}" maxlength="${f.max || 600}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ""}>${esc(val)}</textarea>`;
-  else input = `<input class="${cls}" name="${f.k}" value="${esc(val)}"${f.type === "num" ? ' inputmode="decimal"' : ""}${f.ph ? ` placeholder="${esc(f.ph)}"` : ""} maxlength="200"${style}>`;
+  else if (f.type === "area") input = `<textarea class="in" name="${f.k}"${sg} rows="${f.rows || 2}" maxlength="${f.max || 600}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ""}>${esc(val)}</textarea>`;
+  else input = `<input class="${cls}" name="${f.k}"${sg} value="${esc(val)}"${f.type === "num" ? ' inputmode="decimal"' : ""}${f.ph ? ` placeholder="${esc(f.ph)}"` : ""} maxlength="200"${style}>`;
   const tag = f.type === "multi" ? "div" : "label";
   return `<${tag} class="field${f.small ? " sm" : ""}${f.type === "multi" || f.wide ? " wide" : ""}" data-k="${f.k}"><span>${esc(f.label)}${f.req ? " <em>*</em>" : ""}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ""}</${tag}>`;
 }
@@ -306,7 +319,7 @@ async function viewComposer(me, tpl, draftId) {
     <section class="panel"><form id="cf" novalidate>
       <fieldset><legend>تاريخ ${tpl.kind === "form" ? "المحضر" : "العقد"}</legend><label class="field"><span>التاريخ</span><input class="in ltr" type="date" name="__date" value="${saved.__date || riyadhToday()}" style="text-align:right"></label>
         ${owners.length ? `<label class="field"><span>ملف المالك <em>(اختياري، يربط العقد بملفه وتقاريره)</em></span><select class="in" name="owner_ref"><option value="">بدون ربط</option>${owners.map((x) => `<option value="${x.id}"${x.id === preRef ? " selected" : ""}>${esc(x.full_name)}</option>`).join("")}</select></label>` : ""}</fieldset>
-      ${tpl.groups.map((g, i) => `<details class="grp"${i < 2 ? " open" : ""}><summary>${g.title}</summary><fieldset>${g.fields.map((f) => fieldHtml(f, v)).join("")}</fieldset></details>`).join("")}
+      ${tpl.groups.map((g, i) => `<details class="grp"${i < 2 ? " open" : ""}><summary>${g.title}</summary><fieldset>${g.fields.map((f) => fieldHtml(f, v, tpl.id)).join("")}</fieldset></details>`).join("")}
       ${tpl.note ? `<div class="alert warn" style="margin:14px 18px 0;font-size:14.5px">${esc(tpl.note)}</div>` : ""}
       <div class="alert err" id="ce" hidden style="margin:14px 18px 0"></div>
       <div class="foot"><label class="chk" style="width:100%"><input type="checkbox" id="cstamp" checked> مختوم بختم الشركة عند الإصدار</label><button class="btn" type="submit">إصدار وتنزيل PDF</button><button class="btn sec" type="button" id="csave">حفظ كمسودة</button><button class="btn sec" type="button" id="cdraft">${icon("dl")}تنزيل مسودة PDF</button><button class="btn ghost" type="button" id="clr">تفريغ الحقول</button></div>

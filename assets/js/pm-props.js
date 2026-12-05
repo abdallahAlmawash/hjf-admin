@@ -4,6 +4,7 @@ import { store, can, riyadhToday } from "./store.js";
 import { $, $$, esc, view, dlg, icon, toast, modal, busy, errText, fmtDate, setHead } from "./ui.js";
 import { sar } from "./tafqeet.js";
 import { loadAll, tabs, feePct, daysBetween, addMonths, paysOf, paidAmt, remainOf, isOpen, settledAmt, ejarAmt, collectStats } from "./pm.js";
+import { savedValues, removeValue, norm } from "./suggest.js";
 import { tplById, expiryOf } from "./contracts.js";
 import { renderContract, values } from "./doc-contract.js";
 import { renderStatement } from "./doc-statement.js";
@@ -110,7 +111,7 @@ function expDialog(data, p) {
   modal(`<header><h3>مصروفات: ${esc(p.name)}</h3></header>
     <form class="db" id="xf" novalidate>
       <div id="xl"></div>
-      <label class="field"><span>البيان</span><input class="in" name="description" maxlength="100" placeholder="${isMkt(p) ? "إعلانات ممولة، تصوير، لوحة إعلانية، رسوم منصة" : "صيانة سباكة، الدور الأول"}"></label>
+      <label class="field"><span>البيان</span><input class="in" name="description" data-sg="pm.exp" autocomplete="off" maxlength="100" placeholder="${isMkt(p) ? "إعلانات ممولة، تصوير، لوحة إعلانية، رسوم منصة" : "صيانة سباكة، الدور الأول"}"></label>
       <div class="row c3"><label class="field"><span>المبلغ</span><input class="in ltr" name="amount" inputmode="decimal" style="text-align:right"></label>
         <label class="field"><span>التاريخ</span><input class="in ltr" type="date" name="spent_on" value="${today}" style="text-align:right"></label>
         <label class="field"><span>التصنيف</span><select class="in" name="category">${EXP_CATS.map((c) => `<option${(isMkt(p) ? "تسويق" : "صيانة") === c ? " selected" : ""}>${c}</option>`).join("")}</select></label></div>
@@ -155,15 +156,15 @@ async function propDialog(data, p, ownerPre) {
         <div class="row c3"><label class="field"><span>رقم الصك</span><input class="in ltr" name="deed_no" maxlength="40" value="${esc(p?.deed_no || "")}" style="text-align:right"></label>
           <label class="field"><span>تاريخ الصك</span><input class="in" name="deed_date" maxlength="30" value="${esc(p?.deed_date || "")}" placeholder="1445/05/20 هـ"></label>
           <label class="field"><span>المساحة م²</span><input class="in ltr" name="area" inputmode="decimal" value="${p?.area ?? ""}" style="text-align:right"></label></div>
-        <div class="row c4e"><label class="field"><span>المدينة</span><input class="in" name="city" maxlength="60" value="${esc(p?.city ?? "الرياض")}"></label>
-          <label class="field"><span>الحي</span><input class="in" name="district" maxlength="80" value="${esc(p?.district || "")}"></label>
+        <div class="row c4e"><label class="field"><span>المدينة</span><input class="in" name="city" data-sg="city" autocomplete="off" maxlength="60" value="${esc(p?.city ?? "الرياض")}"></label>
+          <label class="field"><span>الحي</span><input class="in" name="district" data-sg="district" autocomplete="off" maxlength="80" value="${esc(p?.district || "")}"></label>
           <label class="field"><span>رقم المخطط</span><input class="in ltr" name="plan_no" maxlength="40" value="${esc(p?.plan_no || "")}" style="text-align:right"></label>
           <label class="field"><span>رقم القطعة</span><input class="in ltr" name="parcel_no" maxlength="60" value="${esc(p?.parcel_no || "")}" style="text-align:right"></label></div>
         <div class="row c2"><label class="field"><span>العنوان <em>(اختياري)</em></span><input class="in" name="address" maxlength="300" value="${esc(p?.address || "")}"></label>
           <label class="field"><span>رابط الموقع على الخريطة <em>(اختياري)</em></span><input class="in ltr" name="location_url" maxlength="500" value="${esc(p?.location_url || "")}" placeholder="https://maps.app.goo.gl/..." style="text-align:right"></label></div>
         <div class="field"><span>الأطوال والحدود</span>
           <table class="t bnd"><thead><tr><th>الاتجاه</th><th style="width:110px">الطول (م)</th><th>الحد</th></tr></thead><tbody>
-          ${DIRS.map((d, k) => `<tr><td>${d}</td><td><input class="in ltr" name="bl${k}" maxlength="12" value="${esc(bnd(k).len || "")}" style="text-align:right"></td><td><input class="in" name="bd${k}" maxlength="160" value="${esc(bnd(k).desc || "")}" placeholder="شارع عرض 20م / القطعة رقم 513"></td></tr>`).join("")}
+          ${DIRS.map((d, k) => `<tr><td>${d}</td><td><input class="in ltr" name="bl${k}" maxlength="12" value="${esc(bnd(k).len || "")}" style="text-align:right"></td><td><input class="in" name="bd${k}" data-sg="boundary" autocomplete="off" maxlength="160" value="${esc(bnd(k).desc || "")}" placeholder="شارع عرض 20م / القطعة رقم 513"></td></tr>`).join("")}
           </tbody></table></div>
         <div class="field"><span>صورة الكروكي <em>(من الصك أو صورة ترفعها)</em></span>
           <div id="skc" class="sketch-cur">${p?.sketch_path ? '<small class="muted">جارٍ التحميل…</small>' : '<small class="muted">لا توجد صورة</small>'}</div>
@@ -176,7 +177,7 @@ async function propDialog(data, p, ownerPre) {
         <div class="field"><span>معروض لـ</span><div class="chips">${Object.entries(OFFER).map(([k, l]) => `<label class="chip"><input type="checkbox" name="offer" value="${k}"${(p?.offer_types || []).includes(k) ? " checked" : ""}>${l}</label>`).join("")}</div></div>
         <div class="row c3"><label class="field"><span>حالة التسويق</span><select class="in" name="mkt_status">${Object.entries(MKT).map(([k, l]) => `<option value="${k}"${(p?.mkt_status || "marketing") === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <label class="field"><span>السعر المطلوب (ر.س)</span><input class="in ltr" name="asking_price" inputmode="decimal" value="${p?.asking_price ?? ""}" style="text-align:right"></label>
-          <label class="field"><span>ملاحظة السعر</span><input class="in" name="price_note" maxlength="120" value="${esc(p?.price_note || "")}" placeholder="قابل للتفاوض / سنوياً / للمتر"></label></div>
+          <label class="field"><span>ملاحظة السعر</span><input class="in" name="price_note" data-sg="price_note" autocomplete="off" maxlength="120" value="${esc(p?.price_note || "")}" placeholder="قابل للتفاوض / سنوياً / للمتر"></label></div>
         <div class="row c3"><label class="field"><span>بداية التسويق</span><input class="in ltr" type="date" name="mkt_since" value="${esc(p?.mkt_since || "")}" style="text-align:right"></label>
           <label class="field"><span>السعي ٪ <em>(اختياري)</em></span><input class="in ltr" name="commission_pct" inputmode="decimal" value="${p?.commission_pct ?? ""}" style="text-align:right"></label>
           <label class="field"><span>عقد التسويق <em>(اختياري)</em></span><input class="in ltr" name="mkt_ref" maxlength="40" value="${esc(isMkt(p || {}) ? p?.contract_ref || "" : "")}" placeholder="HJF-BRK-..." style="text-align:right"></label></div>
@@ -330,7 +331,10 @@ async function viewReport(me, arg) {
   const editDoc = arg?.startsWith("doc:") ? await store.pm.list("pm_owner_docs").then((a) => a.find((x) => x.id === arg.slice(4) && x.kind === "report")).catch(() => null) : null;
   const pre = editDoc?.data?.in || { owner: arg && data.O[arg] ? arg : "", kind: "m" };
   const locked = editDoc?.status === "delivered";
-  const opt = (k, x) => `<label><input type="checkbox" name="${k}_opt" value="${esc(x)}"${(pre[k + "_opts"] || []).includes(x) ? " checked" : ""}>${esc(x)}</label>`;
+  const opt = (k, x, del) => `<label><input type="checkbox" name="${k}_opt" value="${esc(x)}"${(pre[k + "_opts"] || []).includes(x) ? " checked" : ""}>${esc(x)}${del ? `<button type="button" class="mp-del" data-del="${esc(x)}" title="حذف من القائمة">×</button>` : ""}</label>`;
+  // البنود التي كُتبت يدوياً في تقارير سابقة تُضاف لنفس القائمة
+  const extra = {};
+  for (const k of Object.keys(SEC)) { const base = new Set(REPORT_OPTS[k].map(norm)); extra[k] = (await savedValues(`report.${k}`)).filter((x) => !base.has(norm(x))); }
   view.innerHTML = `${tabs("pm-report")}
     ${editDoc ? `<div class="alert ${locked ? "warn" : ""}" style="margin-bottom:14px">${locked ? "هذا التقرير <b>سُلِّم للمالك</b> ولا يُعدَّل. تقدر تنزله فقط." : `تعدّل تقريراً صدر في ${fmtDate(rday(editDoc.created_at))} ولم يُسلَّم بعد.`}</div>` : ""}
     <section class="panel"><form id="rf" class="rep" novalidate><div class="pad">
@@ -343,9 +347,9 @@ async function viewReport(me, arg) {
       <div class="row c4"><label class="field"><span>من</span><input class="in ltr" type="date" name="from" value="${esc(pre.from || "")}" style="text-align:right"></label>
         <label class="field"><span>إلى</span><input class="in ltr" type="date" name="to" value="${esc(pre.to || "")}" style="text-align:right"></label></div>
       <div class="repcols">${Object.entries(SEC).map(([k, [t, hint]]) => `<div class="repcol"><h3>${t}</h3><small class="muted">${hint}</small>
-        <details class="mpick" data-k="${k}"><summary><span>اختر من القائمة</span><b hidden>0</b></summary><div class="mp-list">${REPORT_OPTS[k].map((x) => opt(k, x)).join("")}</div></details>
+        <details class="mpick" data-k="${k}"><summary><span>اختر من القائمة</span><b hidden>0</b></summary><div class="mp-list">${REPORT_OPTS[k].map((x) => opt(k, x)).join("")}${extra[k].map((x) => opt(k, x, true)).join("")}</div></details>
         <div class="mp-sel" data-sel="${k}"></div>
-        <textarea class="in" name="${k}" rows="3" maxlength="2000" placeholder="إضافة بنود أخرى، كل سطر بند">${esc(pre[k] || "")}</textarea></div>`).join("")}</div>
+        <textarea class="in" name="${k}" data-sg="report.${k}" data-sg-lines data-sg-nopop rows="3" maxlength="2000" placeholder="إضافة بنود أخرى، كل سطر بند (تُحفظ في القائمة للمرة القادمة)">${esc(pre[k] || "")}</textarea></div>`).join("")}</div>
       <div class="foot" style="padding:0">${M && !locked ? `<button class="btn" type="button" id="rsave">${editDoc ? "حفظ التعديل" : "إصدار وحفظ في السجل"}</button>` : ""}<button class="btn sec" type="button" id="rdl">${icon("dl")}تنزيل PDF</button><button class="btn ghost" type="button" id="rpv">معاينة</button><a class="btn ghost" href="#pm-docs">سجل التقارير</a></div>
     </div></form><div class="paper pages" id="rpaper" hidden></div></section>`;
   const f = $("#rf");
@@ -356,6 +360,14 @@ async function viewReport(me, arg) {
     $(`[data-sel=${k}]`, f).innerHTML = on.map((x) => `<span>${esc(x.value)}<button type="button" data-un="${esc(x.value)}" aria-label="إزالة">×</button></span>`).join("");
     $$(`[data-sel=${k}] [data-un]`, f).forEach((u) => u.addEventListener("click", () => { on.find((x) => x.value === u.dataset.un).checked = false; syncPick(k); }));
   };
+  // حذف بند محفوظ خاطئ من القائمة
+  $$(".mp-del", f).forEach((b) => b.addEventListener("click", async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "حذف؟"; return; }
+    const lab = b.closest("label"), k = lab.closest(".mpick").dataset.k;
+    try { await removeValue(`report.${k}`, b.dataset.del); if (!lab.querySelector("input").checked) lab.remove(); else b.remove(); toast("حُذف من القائمة"); }
+    catch { toast("تعذر الحذف من القائمة", true); }
+  }));
   Object.keys(SEC).forEach((k) => { syncPick(k); $$(`[name=${k}_opt]`, f).forEach((x) => x.addEventListener("change", () => syncPick(k))); });
   const closePicks = (e) => $$(".mpick[open]", f).forEach((d) => { if (!d.contains(e.target)) d.open = false; });
   document.addEventListener("click", closePicks);

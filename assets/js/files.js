@@ -89,10 +89,10 @@ async function viewStaffFile(me, id) {
         <section class="panel"><header><h2>رفع مستند</h2></header>
           <form class="db" id="uf" novalidate style="padding:14px 16px;display:grid;gap:10px">
             <div class="row c2"><label class="field"><span>النوع</span><select class="in" name="category">${FILE_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
-            <label class="field"><span>الوصف</span><input class="in" name="label" maxlength="120" placeholder="مثال: الهوية الوطنية"></label></div>
+            <label class="field"><span>الوصف</span><input class="in" name="label" data-sg="file.label" autocomplete="off" maxlength="120" placeholder="مثال: الهوية الوطنية"></label></div>
             <div class="row c2"><label class="field"><span>الرقم <em>(اختياري)</em></span><input class="in ltr" name="doc_no" maxlength="40" style="text-align:right"></label>
             <label class="field"><span>تاريخ الانتهاء <em>(للتنبيه)</em></span><input class="in ltr" type="date" name="expires_on" style="text-align:right"></label></div>
-            <label class="field"><span>ملاحظة <em>(اختياري)</em></span><input class="in" name="note" maxlength="300"></label>
+            <label class="field"><span>ملاحظة <em>(اختياري)</em></span><input class="in" name="note" data-sg="file.note" autocomplete="off" maxlength="300"></label>
             <label class="field"><span>الملف (PDF أو صورة، حتى ١٠ ميجا)</span><input class="in" type="file" name="file" accept="application/pdf,image/jpeg,image/png" style="padding:8px;height:auto"></label>
             <div class="alert err" id="ue" hidden></div>
             <button class="btn" type="submit">رفع المستند</button>
