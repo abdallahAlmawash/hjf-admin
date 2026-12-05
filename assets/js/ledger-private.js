@@ -174,9 +174,9 @@ function entryDialog(r, set, partners = [], rows = []) {
             const f = await store.gl.insert({ entry_date: v.entry_date, description: "عمولة تحويل", debit: 0, credit: fee, ref: row.ref });
             const after = rows.filter((x) => x.id !== r.id && x.entry_date === v.entry_date && Number(x.seq) > Number(r.seq)).sort((a, b) => Number(a.seq) - Number(b.seq));
             if (v.entry_date === r.entry_date && after.length && f?.seq != null) {
-              const seqs = [...after.map((x) => x.seq), f.seq];
-              await store.gl.update(f.id, { seq: seqs[0] });
-              for (let i = 0; i < after.length; i++) await store.gl.update(after[i].id, { seq: seqs[i + 1] });
+              // نعيد توزيع نفس الأرقام التسلسلية مرتبة: الحركة، ثم العمولة، ثم ما بعدها
+              const order = [r, f, ...after], seqs = order.map((x) => Number(x.seq)).sort((a, b) => a - b);
+              for (let i = 0; i < order.length; i++) if (Number(order[i].seq) !== seqs[i]) await store.gl.update(order[i].id, { seq: seqs[i] });
             }
           }
         }
