@@ -74,6 +74,10 @@ async function samplePages(kind) {
   const S = await sampleData();
   const { o, P, lease, expenses, from, to, issued } = S;
   if (kind === "report") {
+    // التقرير المثال المحفوظ في سجل الكشوفات (إن وُجد) يُعرض بدل المبني تلقائياً
+    const saved = (await store.pm.list("pm_owner_docs").catch(() => [])).filter((d) => d.kind === "report" && d.owner_id === o.id && d.data?.tpl)
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    if (saved) return { pages: await renderContract(await withImages(saved.data.tpl), saved.data.doc, { draft: true }), name: `مسودة ${saved.data.tpl.title} - ${o.full_name}` };
     const D = { o, leases: [lease], expenses, props: [P, ...S.data.props.filter((p) => p.mode === "marketing" && p.status === "active")], contracts: [], receipts: [], payments: [] };
     const f = { kind: "m", from, to,
       done_opts: ["معاينة دورية للعقار", "تصوير الوحدات", "توثيق عقد إيجار في منصة إيجار"], done: "",
