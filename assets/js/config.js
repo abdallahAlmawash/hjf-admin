@@ -32,7 +32,7 @@ export const ROLES = {
   accountant: "المدير المالي",
   agent: "موظف مبيعات وتأجير",
   viewer: "اطلاع فقط",
-  client: "بوابة المالك",
+  client: "حساب عرض",
 };
 
 export const PERMS = {
@@ -41,7 +41,7 @@ export const PERMS = {
   accountant: ["ledger.private", "staff.files", "receipts.create", "receipts.view_all", "receipts.void", "pm.manage", "pm.view", "payments.create", "contracts.create", "finance.view", "finance.manage"],
   agent: ["receipts.create", "pm.view", "contracts.create"],
   viewer: ["receipts.view_all", "pm.view"],
-  // حساب عرض لمالك واحد: قراءة فقط، والخادم لا يعطيه إلا بيانات المالك المربوط به (025_client_view.sql)
+  // حساب عرض (للمدير فقط) مربوط بمالك واحد: قراءة فقط، والخادم لا يعطيه إلا بيانات المالك المربوط به (025_client_view.sql)
   client: ["pm.view", "client.view"],
 };
 

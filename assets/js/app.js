@@ -68,6 +68,7 @@ const NAV = [
 ];
 function drawNav(path) {
   const list = me?.role === "client" ? CLIENT_NAV : NAV;
+  if (me?.role === "client" && path === "client") path = "home";
   $("#nav").innerHTML = list.filter((n) => !n.perm || n.perm.some((p) => can(me, p))).map((n) =>
     n.grp ? `<div class="grp">${n.grp}</div>` :
     n.soon ? `<a class="off" aria-disabled="true">${icon(n.ic)}${n.label}<span class="soon">قريباً</span></a>` :
@@ -102,7 +103,11 @@ async function route() {
   me = await store.currentUser();
   if (!me) return location.replace("index.html");
   // بوابة المالك: صفحات محددة فقط، والباقي يرجع للبوابة
-  if (me.role === "client" && !CLIENT_ROUTES.includes(path)) { if (location.hash !== "#client") history.replaceState(null, "", "#client"); path = "client"; }
+  // حساب العرض: صفحات المالك المربوط فقط، والرئيسية عنده صفحة النماذج
+  if (me.role === "client") {
+    if (!CLIENT_ROUTES.includes(path)) { history.replaceState(null, "", "#home"); path = "home"; }
+    if (path === "home") path = "client";
+  }
   if (me.must_change_password && path !== "account" && me.role !== "client") return (location.hash = "#account");
   $("#side").classList.remove("open"); $("#scrim")?.classList.remove("on");
   drawNav(path);

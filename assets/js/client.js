@@ -13,16 +13,19 @@ import { renderReceipt, hijri, greg } from "./doc-receipt.js";
 import { pagesToPdf, renderToPdf, downloadBlob } from "./pdf.js";
 import { tplById } from "./contracts.js";
 
-// المسارات المسموحة لحساب بوابة المالك (أي مسار غيرها يرجع للبوابة)
-export const CLIENT_ROUTES = ["client", "pm-props", "pm-report", "pm-statement", "pm-docs", "owner", "pm", "lease"];
+// المسارات المسموحة لحساب العرض (أي مسار غيرها يرجع للرئيسية)
+export const CLIENT_ROUTES = ["home", "client", "pm", "lease", "pm-dues", "pm-people", "owner", "pm-report", "pm-statement", "pm-props", "pm-docs"];
+// نفس قائمة الموظفين، بدون الحسابات والإدارة والسندات والمسودات
 export const CLIENT_NAV = [
-  { href: "#client", label: "بوابة المالك", ic: "home" },
-  { grp: "عقاراتي" },
-  { href: "#pm-props", label: "العقارات المُدارة", ic: "home" },
+  { href: "#home", label: "الرئيسية", ic: "home" },
+  { grp: "الإيجار" },
   { href: "#pm", label: "عقود الإيجار", ic: "key" },
-  { grp: "التقارير" },
-  { href: "#pm-report", label: "التقرير الدوري", ic: "inv" },
-  { href: "#pm-statement", label: "كشف حساب المالك", ic: "stm" },
+  { href: "#pm-dues", label: "الدفعات والتحصيل", ic: "rcv" },
+  { href: "#pm-people", label: "الملاك والمستأجرون", ic: "staff" },
+  { href: "#pm-report", label: "التقرير الدوري للمالك", ic: "inv" },
+  { href: "#pm-statement", label: "كشف حساب مالك", ic: "stm" },
+  { grp: "إدارة الأملاك" },
+  { href: "#pm-props", label: "العقارات المُدارة", ic: "home" },
   { href: "#pm-docs", label: "سجل الكشوفات والتقارير", ic: "ctr" },
 ];
 
@@ -140,8 +143,9 @@ function showDoc(kind, title) {
 
 /* ---------------- الصفحة ---------------- */
 async function viewClient(me) {
+  if (me.role !== "client") return (location.hash = "#home");
   const today = riyadhToday();
-  setHead(`مرحباً، ${esc(me.full_name.split(" ")[0])}`, hijri(today) + " هـ · " + greg(today) + " م", "", "بوابة المالك");
+  setHead("الرئيسية", hijri(today) + " هـ · " + greg(today) + " م", "", "حساب عرض");
   view.innerHTML = '<div class="empty">جارٍ التجهيز…</div>';
   const data = await loadAll();
   const o = data.owners[0];
@@ -152,8 +156,9 @@ async function viewClient(me) {
   const link = (href, ic, t, sub) => `<a class="cl-card" href="${href}"><span class="cl-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small><em>فتح</em></a>`;
   view.innerHTML = `
     <section class="panel cl-hero"><div class="body">
-      <h2>${esc(o?.full_name || me.full_name)}</h2>
-      <p class="muted">كل ما يخص عقاراتك مع ${esc(COMPANY.name)} في مكان واحد: العقارات وعقود الإيجار، والتقرير الدوري، وكشف الحساب، والسندات والعقود الموقّعة إلكترونياً.</p>
+      <small class="muted">المالك</small>
+      <h2>${esc(o?.full_name || "لا يوجد مالك مربوط بهذا الحساب")}</h2>
+      <p class="muted">هذا الحساب للعرض فقط، ويظهر فيه هذا المالك وحده: عقاراته وعقود إيجاره ودفعاتها وتقاريره وكشوفاته.</p>
     </div>
     <div class="stats" style="margin:0;border:0;border-top:1px solid var(--line);border-radius:0">
       <div class="stat"><span>العقارات المُدارة</span><b>${props.length || (leases.length ? 1 : 0)}</b></div>
@@ -162,21 +167,21 @@ async function viewClient(me) {
       <div class="stat"><span>أقرب استحقاق</span><b>${(() => { const n = data.inst.filter((i) => i.due_date >= today).sort((a, b) => a.due_date.localeCompare(b.due_date))[0]; return n ? fmtDate(n.due_date) : "—"; })()}</b></div>
     </div></section>
 
-    <h3 class="cl-h">عقاراتي</h3>
+    <h3 class="cl-h">بيانات المالك</h3>
     <div class="cl-grid">
       ${link("#pm-props", "home", "العقارات المُدارة", "بيانات كل عقار والصك والكروكي وحالة التسويق")}
       ${link("#pm", "key", "عقود الإيجار والدفعات", "المستأجرون ومواعيد الاستحقاق وما سُدّد عبر منصة إيجار")}
       ${o ? link(`#owner~${o.id}`, "staff", "ملف المالك", "العقود والسندات والمصروفات في صفحة واحدة") : ""}
     </div>
 
-    <h3 class="cl-h">ما يصلك منّا <small class="muted">نماذج للعرض، اضغط على أي منها لمعاينته وتنزيله</small></h3>
+    <h3 class="cl-h">ما يستلمه المالك <small class="muted">نماذج للعرض، اضغط على أي منها لمعاينته وتنزيله</small></h3>
     <div class="cl-grid">
-      ${card("report", "inv", "التقرير الدوري", "ما تم خلال الشهر، وما يحتاج قرارك، وخطة الشهر القادم", "معاينة النموذج")}
+      ${card("report", "inv", "التقرير الدوري", "ما تم خلال الشهر، وما يحتاج قرار المالك، وخطة الشهر القادم", "معاينة النموذج")}
       ${card("statement", "stm", "كشف حساب المالك", "التحصيل عبر إيجار وعن طريق هجف، والأتعاب والمصروفات والصافي", "معاينة النموذج")}
       ${card("receipt", "rcv", "سند قبض مختوم", "مرقّم من النظام، عليه الختم ورمز QR للتحقق من صحته", "معاينة النموذج")}
     </div>
 
-    <h3 class="cl-h">العقود <small class="muted">مسودات معبّأة ببياناتك، وتُوقَّع إلكترونياً من الجوال</small></h3>
+    <h3 class="cl-h">العقود <small class="muted">مسودات معبّأة ببيانات المالك، وتُوقَّع إلكترونياً من الجوال</small></h3>
     <div class="cl-grid">
       ${card("pm", "ctr", "عقد إدارة أملاك", "إدارة وتأجير وتحصيل وصيانة بنسبة أتعاب من المحصّل", "معاينة المسودة")}
       ${card("brokerage", "ctr", "عقد تسويق حصري", "تسويق ووساطة حصرية للبيع أو التأجير", "معاينة المسودة")}
@@ -185,3 +190,4 @@ async function viewClient(me) {
 }
 
 export const clientRoutes = { client: viewClient };
+export { viewClient };
