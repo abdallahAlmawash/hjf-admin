@@ -17,6 +17,7 @@ import { glRoutes } from "./ledger-private.js";
 import { viewHome as homeView } from "./home.js";
 import { fileRoutes, staffDocsPanel, uploadPanel, bindStaffDocs } from "./files.js";
 import { initSuggest } from "./suggest.js";
+import { clientRoutes, CLIENT_ROUTES, CLIENT_NAV } from "./client.js";
 import { $, $$, esc, view, dlg, I, icon, toast, modal, busy, errText, genPassword, fmtDate, fmtDT, setHead } from "./ui.js";
 
 let me = null;
@@ -66,10 +67,11 @@ const NAV = [
   { href: "#account", label: "حسابي", ic: "acc" },
 ];
 function drawNav(path) {
-  $("#nav").innerHTML = NAV.filter((n) => !n.perm || n.perm.some((p) => can(me, p))).map((n) =>
+  const list = me?.role === "client" ? CLIENT_NAV : NAV;
+  $("#nav").innerHTML = list.filter((n) => !n.perm || n.perm.some((p) => can(me, p))).map((n) =>
     n.grp ? `<div class="grp">${n.grp}</div>` :
     n.soon ? `<a class="off" aria-disabled="true">${icon(n.ic)}${n.label}<span class="soon">قريباً</span></a>` :
-    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path === "gl-partners" && n.href === "#gl") || (path === "staff-file" && n.href === "#staff-files") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
+    `<a href="${n.href}"${(n.href.slice(1) === path || (path === "receipt-new" && n.href === "#receipts") || (path === "payment-new" && n.href === "#payments") || (["pm-lease-new", "lease"].includes(path) && n.href === "#pm") || (path === "owner" && n.href === "#pm-people") || (path === "lease" && n.href === "#pm") || (path === "gl-partners" && n.href === "#gl") || (path === "staff-file" && n.href === "#staff-files") || (path.startsWith("contract-") && n.href === "#contracts")) ? ' aria-current="page"' : ""}>${icon(n.ic)}${n.label}</a>`).join("");
 }
 
 const routes = {
@@ -91,14 +93,17 @@ const routes = {
   ...trashRoutes,
   ...glRoutes,
   ...fileRoutes,
+  ...clientRoutes,
 };
 async function route() {
   // المسار قد يحمل معاملاً بعد ~ مثل #owner~<id>
   const [base, arg] = location.hash.slice(1).split("~");
-  const path = routes[base] ? base : "home";
+  let path = routes[base] ? base : "home";
   me = await store.currentUser();
   if (!me) return location.replace("index.html");
-  if (me.must_change_password && path !== "account") return (location.hash = "#account");
+  // بوابة المالك: صفحات محددة فقط، والباقي يرجع للبوابة
+  if (me.role === "client" && !CLIENT_ROUTES.includes(path)) { if (location.hash !== "#client") history.replaceState(null, "", "#client"); path = "client"; }
+  if (me.must_change_password && path !== "account" && me.role !== "client") return (location.hash = "#account");
   $("#side").classList.remove("open"); $("#scrim")?.classList.remove("on");
   drawNav(path);
   view.innerHTML = "";
@@ -369,7 +374,7 @@ async function viewStaff() {
   if (!can(me, "staff.manage")) return (location.hash = "#home");
   setHead("الموظفون والصلاحيات", "الإدارة", `<button class="btn" id="add">${icon("plus")}إضافة موظف</button>`);
   const rows = await store.listStaff();
-  const roleOpts = (cur) => Object.entries(ROLES).filter(([k]) => me.role === "owner" || !["owner", "admin"].includes(k) || k === cur)
+  const roleOpts = (cur) => Object.entries(ROLES).filter(([k]) => k !== "client" || k === cur).filter(([k]) => me.role === "owner" || !["owner", "admin"].includes(k) || k === cur)
     .map(([k, v]) => `<option value="${k}"${k === cur ? " selected" : ""}>${v}</option>`).join("");
   view.innerHTML = `
     <section class="panel"><div class="scroll"><table class="t"><thead><tr><th>الاسم</th><th>الجوال</th><th class="hide-m">المسمى</th><th>الدور</th><th>الحالة</th><th class="hide-m">آخر دخول</th><th class="acts"></th></tr></thead><tbody>

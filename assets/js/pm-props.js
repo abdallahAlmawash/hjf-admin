@@ -430,7 +430,7 @@ async function viewReport(me, arg) {
 }
 
 /** التقرير يُبنى كنموذج ويُطبع بمحرك العقود نفسه */
-function reportDoc(D, f, today, P) {
+export function reportDoc(D, f, today, P) {
   const { o, contracts, payments } = D;
   const leases = P ? D.leases.filter((l) => l.property_id === P.id) : D.leases;
   const expenses = P ? D.expenses.filter((x) => x.property_id === P.id) : D.expenses;

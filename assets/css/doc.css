@@ -156,3 +156,5 @@
 /* كشف الحساب يطول لصفحات إضافية إذا زادت البنود */
 .doc.a4p.stmt{height:auto; min-height:297mm; padding-bottom:46mm}
 .doc.a4p.stmt .wm{top:148mm}
+/* شارة نموذج العرض (بوابة المالك) */
+.doc .sample-tag{position:absolute;top:3mm;left:3mm;z-index:8;background:#5E1622;color:#fff;font-weight:800;font-size:3mm;padding:1mm 3mm;border-radius:1mm;line-height:1.4}
