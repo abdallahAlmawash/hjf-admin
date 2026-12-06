@@ -77,7 +77,7 @@ async function samplePages(kind) {
   const S = await sampleData();
   const { o, P, lease, expenses, from, to, issued } = S;
   if (kind === "report") {
-    const D = { o, leases: [lease], expenses, props: [P], contracts: [], receipts: [], payments: [] };
+    const D = { o, leases: [lease], expenses, props: [P, ...S.data.props.filter((p) => p.mode === "marketing" && p.status === "active")], contracts: [], receipts: [], payments: [] };
     const f = { kind: "m", from, to,
       done_opts: ["معاينة دورية للعقار", "تصوير الوحدات", "توثيق عقد إيجار في منصة إيجار"], done: "",
       pending_opts: ["اعتماد عرض سعر صيانة"], pending: "",
