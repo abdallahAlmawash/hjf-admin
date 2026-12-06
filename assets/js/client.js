@@ -12,6 +12,7 @@ import { renderStatement } from "./doc-statement.js";
 import { renderReceipt, hijri, greg } from "./doc-receipt.js";
 import { pagesToPdf, renderToPdf, downloadBlob } from "./pdf.js";
 import { tplById } from "./contracts.js";
+import { draftMark } from "./draft-mark.js";
 
 // المسارات المسموحة لحساب العرض (أي مسار غيرها يرجع للرئيسية)
 export const CLIENT_ROUTES = ["home", "client", "pm", "lease", "pm-dues", "pm-people", "owner", "pm-report", "pm-statement", "pm-props", "pm-docs"];
@@ -31,16 +32,12 @@ export const CLIENT_NAV = [
 
 const FEE = 5;
 const SAMPLE_REF = "HJF-RCV-2026-0000"; // نسبة أتعاب افتراضية للنماذج فقط
-const SAMPLE_NOTE = "نموذج للعرض · الأرقام توضيحية";
 const r2 = (x) => Math.round(x * 100) / 100;
 const lastDay = (iso) => new Date(Date.parse(addMonths(iso.slice(0, 8) + "01", 1) + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
 
-/** شارة "نموذج" على كل صفحة، مع إبقاء الختم ظاهراً */
+/** علامة "مسودة" واضحة على كل صفحة (مع إبقاء الختم ظاهراً تحتها في السند والكشف) */
 function tag(el) {
-  const t = document.createElement("div");
-  t.className = "sample-tag";
-  t.textContent = SAMPLE_NOTE;
-  el.appendChild(t);
+  el.insertAdjacentHTML("beforeend", draftMark(true));
   return el;
 }
 
@@ -84,7 +81,7 @@ async function samplePages(kind) {
       plan_opts: ["معاينة دورية", "صيانة وقائية للتكييف قبل الصيف", "دراسة أسعار الإيجار في الحي"], plan: "" };
     const [tpl, doc] = reportDoc(D, f, issued, null);
     const pages = await renderContract(await withImages(tpl), doc);
-    return { pages: pages.map(tag), name: `نموذج التقرير الدوري - ${o.full_name}` };
+    return { pages: pages.map(tag), name: `مسودة التقرير الدوري - ${o.full_name}` };
   }
   if (kind === "statement") {
     const C = collectStats([lease], from, to);
@@ -94,13 +91,13 @@ async function samplePages(kind) {
       hjfExp: expenses.filter((x) => !x.on_owner).map((x) => ({ spent_on: x.spent_on, description: x.description, amount: x.amount, on_owner: false })),
       pending: [], ejar: C.ejarLines, col: { dueT: C.dueT, ejarDue: C.ejarDue, ejarPct: C.ejarPct, hjfDue: C.hjfDue, hjfPct: C.hjfPct, rest: C.rest, ejarT: C.ejarT, ejarFee: C.ejarFee },
       mkt: [], note: "", issued };
-    return { el: tag(renderStatement(s)), size: "a4", name: `نموذج كشف حساب - ${o.full_name}` };
+    return { el: tag(renderStatement(s)), size: "a4", name: `مسودة كشف حساب - ${o.full_name}` };
   }
   if (kind === "receipt") {
     const amount = r2(lease.inst[0].amount);
     const doc = { doc_type: "receipt", ref_no: SAMPLE_REF, issue_date: lease.inst[0].due_date, party_name: lease.tenant.full_name, amount, status: "issued",
       created_by_name: "", data: { method: "transfer", bank: "مصرف الراجحي", method_ref: "000000", purpose_type: "دفعة إيجار", purpose: lease.cycle === "annual" ? "الإيجار السنوي" : "الدفعة الأولى من عقد الإيجار", property: lease.unit_label } };
-    return { el: tag(renderReceipt(doc)), size: "a5l", name: `نموذج سند قبض مختوم` };
+    return { el: tag(renderReceipt(doc)), size: "a5l", name: `مسودة سند قبض` };
   }
   // العقود: مسودة معبّأة ببيانات المالك وعقاره
   const tpl = tplById[kind === "pm" ? "pm-contract" : "brokerage"];
@@ -174,11 +171,11 @@ async function viewClient(me) {
       ${o ? link(`#owner~${o.id}`, "staff", "ملف المالك", "العقود والسندات والمصروفات في صفحة واحدة") : ""}
     </div>
 
-    <h3 class="cl-h">ما يستلمه المالك <small class="muted">نماذج للعرض، اضغط على أي منها لمعاينته وتنزيله</small></h3>
+    <h3 class="cl-h">ما يستلمه المالك <small class="muted">مسودات للعرض، اضغط على أي منها لمعاينتها وتنزيلها</small></h3>
     <div class="cl-grid">
-      ${card("report", "inv", "التقرير الدوري", "ما تم خلال الشهر، وما يحتاج قرار المالك، وخطة الشهر القادم", "معاينة النموذج")}
-      ${card("statement", "stm", "كشف حساب المالك", "التحصيل عبر إيجار وعن طريق هجف، والأتعاب والمصروفات والصافي", "معاينة النموذج")}
-      ${card("receipt", "rcv", "سند قبض مختوم", "مرقّم من النظام، عليه الختم ورمز QR للتحقق من صحته", "معاينة النموذج")}
+      ${card("report", "inv", "التقرير الدوري", "ما تم خلال الشهر، وما يحتاج قرار المالك، وخطة الشهر القادم", "معاينة المسودة")}
+      ${card("statement", "stm", "كشف حساب المالك", "التحصيل عبر إيجار وعن طريق هجف، والأتعاب والمصروفات والصافي", "معاينة المسودة")}
+      ${card("receipt", "rcv", "سند قبض مختوم", "يصدر مرقّماً من النظام، عليه الختم ورمز QR للتحقق من صحته", "معاينة المسودة")}
     </div>
 
     <h3 class="cl-h">العقود <small class="muted">مسودات معبّأة ببيانات المالك، وتُوقَّع إلكترونياً من الجوال</small></h3>
